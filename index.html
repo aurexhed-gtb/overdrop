@@ -252,6 +252,21 @@
   .slot.wrench { width: 50px; }
   #coreInfo { position: absolute; left: 50%; top: 32%; transform: translateX(-50%); font-size: 20px; font-weight: 900; color: #7ff7ff; text-shadow: 0 2px 8px #000; text-align: center; }
   #coreInfo small { display: block; font-size: 13px; color: #fff; font-weight: 500; }
+  /* arène */
+  #arenaScore { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: stretch; }
+  #arenaScore .asT { background: rgba(95,243,255,0.2); border: 1px solid rgba(95,243,255,0.5); border-radius: 8px; padding: 6px 10px; font-size: 11px; font-weight: 900; letter-spacing: 1px; display: flex; align-items: center; }
+  .asP { background: rgba(0,0,0,0.5); border-radius: 8px; padding: 4px 12px; display: flex; flex-direction: column; align-items: center; min-width: 74px; }
+  .asP b { font-size: 22px; line-height: 1; }
+  .asP span { font-size: 12px; font-weight: 800; }
+  .asP small { font-size: 10px; opacity: 0.7; }
+  .asP.me { box-shadow: inset 0 0 0 2px #ffd84a; }
+  .asP.dead { opacity: 0.5; }
+  #respawn { position: absolute; top: 38%; left: 50%; transform: translateX(-50%); text-align: center; background: rgba(5,8,14,0.7); padding: 18px 30px; border-radius: 14px; }
+  .rsBy { font-size: 15px; color: #ff8a7a; font-weight: 800; }
+  .rsT { font-size: 26px; font-weight: 900; margin: 6px 0; }
+  .rsK { font-size: 13px; opacity: 0.85; }
+  #modeSeg button { font-size: 12.5px; }
+  #arenaOpts { margin-top: 8px; }
   /* coéquipiers */
   #teamPanel { position: absolute; top: 118px; left: 16px; display: flex; flex-direction: column; gap: 6px; }
   .mate { width: 190px; background: rgba(0,0,0,0.45); border-radius: 8px; padding: 5px 8px; border-left: 3px solid #5ff3ff; }
@@ -349,7 +364,12 @@
             <div class="roomTitle">SALON EN LIGNE</div>
             <div id="roomCode" class="roomCode">…</div>
             <p id="roomHint" class="muted"></p>
+            <div class="seg" id="modeSeg"><button data-m="br" class="sel">Battle royale (100)</button><button data-m="arena">Arène entre potes</button></div>
             <div class="seg" id="teamSeg"><button data-t="1" class="sel">En équipe avec mes potes</button><button data-t="0">Chacun pour soi</button></div>
+            <div id="arenaOpts" class="hidden">
+              <div class="seg" id="goalSeg"><button data-g="0" class="sel">Score libre ∞</button><button data-g="10">Premier à 10</button><button data-g="20">Premier à 20</button></div>
+              <button class="btn alt" id="btnLoadoutRoom" style="font-size:13px;padding:8px;margin-top:6px">🎒 MON ÉQUIPEMENT D'ARÈNE</button>
+            </div>
             <div id="roomStatus"></div>
             <div id="roomList"></div>
             <div id="roomLog"></div>
@@ -429,6 +449,8 @@
   <div id="coreInfo" class="hidden"></div>
   <div id="reserve"></div>
   <div id="teamPanel"></div>
+  <div id="arenaScore" class="hidden"></div>
+  <div id="respawn" class="hidden"><div class="rsBy" id="respawnBy"></div><div class="rsT">Réapparition dans <b id="respawnT">3.0</b> s</div><div class="rsK"><kbd id="respawnKey">L</kbd> changer d'équipement</div></div>
   <div id="help" class="hidden"></div>
 </div>
 <div id="invPanel" class="hidden">
@@ -458,6 +480,8 @@
     <div class="row"><span>Inverser l'axe vertical</span><input type="checkbox" id="setInvert"></div>
     <div class="row"><span>Afficher les FPS</span><input type="checkbox" id="setFps"></div>
     <button class="btn alt" id="btnKeys">⌨️ PERSONNALISER LES TOUCHES</button>
+    <button class="btn alt hidden" id="btnLoadoutPause">🎒 MON ÉQUIPEMENT D'ARÈNE</button>
+    <button class="btn alt hidden" id="btnEndArena">🏁 TERMINER L'ARÈNE</button>
     <button class="btn" id="btnResume">REPRENDRE</button>
     <button class="btn alt" id="btnQuit">QUITTER VERS LE SALON</button>
     <div id="pauseMsg"></div>
@@ -3717,7 +3741,7 @@ function applyDamage(t, dmg, attacker, weaponName, head, storm = false) {
   if (t.ai && attacker && attacker !== t) { t.ai.threat = attacker; t.ai.threatT = gameTime; if (t.hp > 0 && Math.random() < 0.35) botBuildWall(t, attacker); }
   if (t.hp <= 0) eliminate(t, attacker, weaponName, storm);
 }
-const DEATH_TEXT = { 'déconnexion': 'a quitté la partie', 'tempête': 'a été emporté par la tempête', 'train': 'a été percuté par le train', 'métal en fusion': 'est tombé dans le métal en fusion' };
+const DEATH_TEXT = { 'chute': 'est tombé de l\'arène', 'déconnexion': 'a quitté la partie', 'tempête': 'a été emporté par la tempête', 'train': 'a été percuté par le train', 'métal en fusion': 'est tombé dans le métal en fusion' };
 function aliveCount() { let n = 0; for (const e of entities) if (e.alive) n++; return n; }
 function eliminate(t, killer, weaponName, storm) {
   t.placement = aliveCount();
@@ -3726,9 +3750,10 @@ function eliminate(t, killer, weaponName, storm) {
   addPuff(_v.copy(t.pos).add(_v2.set(0, 1, 0)), 0xffffff, 1.6, 0.6);
   addPuff(_v.copy(t.pos).add(_v2.set(0, 1.4, 0)), t.colorHex, 1.0, 0.5);
   // il lâche tout son inventaire
+  if (isArena()) t.deaths = (t.deaths || 0) + 1;
   if (isClient() && t === player) netSend({ t: 'dead', k: killer && killer !== t ? killer.id : -1, wn: weaponName, s: storm ? 1 : 0, inv: t.inv.map(packItem), ammo: { ...t.ammo }, p: [r2(t.pos.x), r2(t.pos.y), r2(t.pos.z)] });
-  const drops = isClient() ? [] : t.inv.filter(Boolean);
-  if (!isClient()) for (const k in t.ammo) if (t.ammo[k] > 0) drops.push(makeAmmo(k, t.ammo[k]));
+  const drops = isClient() || isArena() ? [] : t.inv.filter(Boolean);
+  if (!isClient() && !isArena()) for (const k in t.ammo) if (t.ammo[k] > 0) drops.push(makeAmmo(k, t.ammo[k]));
   drops.forEach((it, i) => {
     const a = i / Math.max(1, drops.length) * Math.PI * 2;
     const x = t.pos.x + Math.cos(a) * 1.3, z = t.pos.z + Math.sin(a) * 1.3;
@@ -3745,6 +3770,13 @@ function eliminate(t, killer, weaponName, storm) {
   } else if (!isClient()) addFeed(`${t.name} ${DEATH_TEXT[weaponName] || "s'est éliminé tout seul"}`, t === player);
   t.deathCause = t.killer ? `par ${t.killer.name}${t.killer.ai ? ` (${PERSONAS[t.killer.ai.persona].label.toLowerCase()})` : ''}` : (DEATH_TEXT[weaponName] || 'éliminé');
   if (isHost()) netBroadcast({ t: 'kill', id: t.id, k: t.killer ? t.killer.id : -1, wn: weaponName, s: storm ? 1 : 0 });
+  if (isArena()) {
+    if (t === player) arenaDeath();
+    if (t.remote === null) t.left = true;           // pote déconnecté
+    arenaCheckGoal(t.killer);
+    if (spectateTarget === t) pickSpectate(t.killer);
+    return;
+  }
   if (t === player) onPlayerDeath();
   const alive = aliveCount();
   const teamDone = online() && NET.team && alive > 0 && entities.every(e => !e.alive || e.human);
@@ -4030,7 +4062,7 @@ function placeStructure(sp, owner, fromNet) {
   mesh.scale.setScalar(0.3);
   scene.add(mesh);
   const max = Math.round(PIECES[sp.type].hp * MATS[mat].hp);
-  const st = { key: sp.key, type: sp.type, mat, hp: max * 0.3, max, box, mesh, grow: 0 };   // la pièce se renforce pendant sa pose
+  const st = { key: sp.key, type: sp.type, mat, hp: max * 0.3, max, box, mesh, grow: 0, born: gameTime };   // la pièce se renforce pendant sa pose
   box.struct = st;
   structures.set(sp.key, st);
   if (owner && owner === player) mstats.builds++;
@@ -5131,6 +5163,7 @@ function drawMinimap() {
   }
   drawReveal(miniCtx, toS, 3);
   drawAllies(miniCtx, toS, W, true);
+  if (isArena()) drawArenaMap(miniCtx, toS, W / view);
   drawArrow(miniCtx, W / 2, W / 2, -camYaw, 8, player.color);
 }
 function drawReveal(ctx, toS, r) {
@@ -5166,6 +5199,7 @@ function drawBigMap() {
   }
   drawReveal(bigCtx, toS, 5);
   drawAllies(bigCtx, toS, W, false);
+  if (isArena()) drawArenaMap(bigCtx, toS, sc);
   const f = spectating && spectateTarget ? spectateTarget : player;
   const fp = f.mode === 'ship' ? ship.pos : f.pos;
   const [px, py] = toS(fp.x, fp.z);
@@ -5200,6 +5234,7 @@ const KEY_ACTIONS = [
   { id: 'pRamp', g: 'CONSTRUCTION', label: 'Construire une rampe', def: ['KeyV'] },
   { id: 'pRoof', g: 'CONSTRUCTION', label: 'Construire un toit', def: ['KeyT'] },
   { id: 'mat', g: 'CONSTRUCTION', label: 'Changer de matériau (bois, pierre, métal)', ch: 'g' },
+  { id: 'loadout', g: 'MODE ARÈNE', label: 'Mon équipement (quand tu es éliminé)', ch: 'l' },
 ];
 const KEY_ACT = Object.fromEntries(KEY_ACTIONS.map(a => [a.id, a]));
 const KEYS_STORE = 'overdrop_keys_v1';
@@ -5351,7 +5386,7 @@ function updateHUD() {
   const ch = $('crosshair'); ch.style.width = ch.style.height = cs + 'px';
   // tempête
   const mm = Math.floor(Math.max(0, storm.timer) / 60), ss = Math.floor(Math.max(0, storm.timer) % 60);
-  $('stormInfo').textContent = storm.phase >= STORM_PHASES.length ? 'Tempête : zone finale' :
+  $('stormInfo').textContent = isArena() ? 'Mode arène · pas de tempête' : storm.phase >= STORM_PHASES.length ? 'Tempête : zone finale' :
     storm.shrinking ? `La tempête se referme · ${mm}:${String(ss).padStart(2, '0')}` : `Tempête dans ${mm}:${String(ss).padStart(2, '0')}`;
   $('stormTint').style.opacity = e.alive && e.mode !== 'ship' && outsideStorm(e.pos) ? 1 : 0;
   $('powerInfo').classList.toggle('hidden', !(power.zone && gameTime < power.until));
@@ -5837,6 +5872,11 @@ function initLobby() {
   $('btnCreate').onclick = () => netCreateRoom();
   $('btnJoin').onclick = () => joinModal('');
   $('teamSeg').onclick = e => { const b = e.target.closest('button'); if (!b || NET.role !== 'host') return; NET.team = b.dataset.t === '1'; lobbyBroadcast(); };
+  $('modeSeg').onclick = e => { const b = e.target.closest('button'); if (!b || NET.role !== 'host') return; NET.mode = b.dataset.m; lobbyBroadcast(); };
+  $('goalSeg').onclick = e => { const b = e.target.closest('button'); if (!b || NET.role !== 'host') return; NET.goal = +b.dataset.g; lobbyBroadcast(); };
+  $('btnLoadoutRoom').onclick = () => openLoadout();
+  $('btnLoadoutPause').onclick = () => { $('pause').classList.add('hidden'); paused = false; openLoadout(); };
+  $('btnEndArena').onclick = () => { $('pause').classList.add('hidden'); paused = false; endArena(); };
   $('btnLaunch').onclick = () => startOnlineHost();
   $('btnLeave').onclick = () => netLeave();
   renderPassMini(); refreshPassDot();
@@ -6107,8 +6147,13 @@ function roomUI() {
     ? [{ name: myName() + ' (hôte)' }, ...[...NET.conns.values()].filter(c => c.name).map(c => ({ name: c.name }))]
     : (NET.lobby || []).map((n, i) => ({ name: n + (i === 0 ? ' (hôte)' : '') }));
   $('roomList').innerHTML = list.map(p => `<div class="roomP">🤖 ${p.name.replace(/</g, '&lt;')}</div>`).join('') +
-    `<div class="muted" style="margin-top:6px">${list.length} joueur${list.length > 1 ? 's' : ''} · les places restantes sont prises par des robots (100 au total)</div>`;
+    `<div class="muted" style="margin-top:6px">${list.length} joueur${list.length > 1 ? 's' : ''} · ${NET.mode === 'arena' ? 'arène sans robots, chacun pour soi, réapparition infinie' : 'les places restantes sont prises par des robots (100 au total)'}</div>`;
+  const arena = NET.mode === 'arena';
   document.querySelectorAll('#teamSeg button').forEach(b => { b.classList.toggle('sel', (b.dataset.t === '1') === NET.team); b.disabled = NET.role !== 'host'; });
+  document.querySelectorAll('#modeSeg button').forEach(b => { b.classList.toggle('sel', b.dataset.m === (NET.mode || 'br')); b.disabled = NET.role !== 'host'; });
+  document.querySelectorAll('#goalSeg button').forEach(b => { b.classList.toggle('sel', +b.dataset.g === (NET.goal || 0)); b.disabled = NET.role !== 'host'; });
+  $('teamSeg').classList.toggle('hidden', arena);
+  $('arenaOpts').classList.toggle('hidden', !arena);
   $('btnLaunch').classList.toggle('hidden', NET.role !== 'host');
   $('roomWait').classList.toggle('hidden', NET.role === 'host');
   $('roomHint').innerHTML = NET.role === 'host'
@@ -6116,7 +6161,7 @@ function roomUI() {
     : 'Tu es dans le salon. La partie démarre quand l\'hôte la lance.';
 }
 const myName = () => ($('pseudo').value.trim() || 'Joueur').slice(0, 16);
-function lobbyBroadcast() { netBroadcast({ t: 'lobby', names: [myName(), ...[...NET.conns.values()].filter(c => c.name).map(c => c.name)], team: NET.team }); roomUI(); }
+function lobbyBroadcast() { netBroadcast({ t: 'lobby', names: [myName(), ...[...NET.conns.values()].filter(c => c.name).map(c => c.name)], team: NET.team, mode: NET.mode || 'br', goal: NET.goal || 0 }); roomUI(); }
 async function netCreateRoom() {
   if (NET.role) return;
   try { localStorage.setItem('overdrop_pseudo', myName()); } catch (e) {}
@@ -6173,7 +6218,7 @@ function hostOnClose(rec) {
   if (rec.name && !NET.started) roomEvent(`${rec.name} a quitté le salon`);
   if (!NET.started) { lobbyBroadcast(); return; }
   const e = entities[rec.eid];
-  if (e && e.alive) { e.remote = null; eliminate(e, null, 'déconnexion'); }
+  if (e) { if (isArena()) e.left = true; if (e.alive) { e.remote = null; eliminate(e, null, 'déconnexion'); } }
 }
 function clientLost() {
   if (!NET.role) return;
@@ -6224,6 +6269,12 @@ function hostOnData(rec, m) {
     }
     case 'drop': if (e) spawnPickup(unpackItem(m.it), m.p[0], m.p[1], m.p[2]); return;
     case 'rk': if (e) { e.lastShotT = gameTime; spawnRocket(e, new THREE.Vector3(...m.f), new THREE.Vector3(...m.d), m.dmg, m.r); } return;
+    case 'revive':
+      if (!e || !isArena()) return;
+      if (m.p) e.pos.set(m.p[0], m.p[1], m.p[2]);
+      e.alive = true; e.hp = 100; e.shield = 100; e.mode = 'ground'; e.model.root.visible = true; e.netDeadSent = false; e.netPos = null;
+      netBroadcast({ t: 'revive', id: e.id }, rec.conn.id);
+      return;
     case 'dead':
       if (!e || !e.alive) return;
       e.inv = (m.inv || []).map(unpackItem); e.ammo = m.ammo || e.ammo; if (m.p) e.pos.set(m.p[0], m.p[1], m.p[2]);
@@ -6240,12 +6291,13 @@ function sanitizeLook(l) {
 function startOnlineHost() {
   const humans = [...NET.conns.values()].filter(c => c.name);
   NET.started = true;
-  startSolo({ humans });
+  if (NET.mode === 'arena') NET.team = false;
+  startSolo({ humans, arena: NET.mode === 'arena', goal: NET.goal || 0 });
   chests.forEach((c, i) => c.ci = i);
   const roster = entities.map(e => [e.name, e.look, e.human ? 1 : 0]);
   for (const c of humans) {
     c.conn.send({
-      t: 'start', you: c.eid, roster, team: NET.team, diff: settings.diff, time: gameTime,
+      t: 'start', you: c.eid, roster, team: NET.team, diff: settings.diff, time: gameTime, mode: isArena() ? 'arena' : 'br', goal: ARENA.goal,
       ship: { dir: ship.dir.toArray(), start: ship.start.toArray(), end: ship.end.toArray(), dur: ship.dur, t: ship.t },
       storm: { cur: storm.cur, next: storm.next, timer: storm.timer, phase: storm.phase },
       chests: chests.length, pk: pickups.filter(p => p.alive).map(p => [p.nid, packItem(p.item), r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)]),
@@ -6288,7 +6340,7 @@ function netHostTick(dt) {
 // ---------- JOUEUR : messages reçus
 function clientOnData(m) {
   switch (m.t) {
-    case 'lobby': NET.lobby = m.names; NET.team = m.team; if ($('joinStatus')) closeModal(); roomUI(); toast('Tu es dans le salon !'); return;
+    case 'lobby': NET.lobby = m.names; NET.team = m.team; NET.mode = m.mode; NET.goal = m.goal; if ($('joinStatus')) closeModal(); roomUI(); toast('Tu es dans le salon !'); return;
     case 'full': toast('Salon plein ou partie déjà lancée'); netLeave(); return;
     case 'reseed':   // il faut la même île que l'hôte : on recharge avec sa graine puis on revient dans le salon
       joinStatus('🏝️ Chargement de la même île que l\'hôte, la page va se recharger…');
@@ -6317,7 +6369,8 @@ function clientOnData(m) {
       if (t && t.alive && t !== player) eliminate(t, m.k >= 0 ? entities[m.k] : null, m.wn, !!m.s);
       return;
     }
-    case 'end': if (!gameOver) onGameEnd(m.w >= 0 ? entities[m.w] : null); return;
+    case 'end': if (!gameOver) { if (isArena()) showArenaEnd(m.w >= 0 ? entities[m.w] : null); else onGameEnd(m.w >= 0 ? entities[m.w] : null); } return;
+    case 'revive': { const e = entities[m.id]; if (e && e !== player) { e.alive = true; e.hp = 100; e.shield = 100; e.mode = 'ground'; e.netPos = null; e.netDeadT = 0; e.model.root.visible = true; } return; }
   }
 }
 function startOnlineClient(m) {
@@ -6328,7 +6381,7 @@ function startOnlineClient(m) {
   for (const p of [...pickups]) removePickup(p);
   pickups.length = 0;
   for (const a of m.pk) spawnPickupNet(a[0], unpackItem(a[1]), a[2], a[3], a[4]);
-  startSolo({ client: m });
+  startSolo({ client: m, arena: m.mode === 'arena', goal: m.goal || 0 });
 }
 function clientSnap(m) {
   if (Math.abs(m.time - gameTime) > 1) gameTime = m.time; else gameTime += (m.time - gameTime) * 0.1;
@@ -6384,13 +6437,14 @@ function netClientTick(dt) {
 }
 // ---------- COÉQUIPIERS (mode équipe) : étiquette visible à travers les murs, panneau de vie, carte
 const allies = () => online() && NET.team ? entities.filter(e => e.human && e !== player) : [];
-function addNameTag(e) {
+const tagged = () => isArena() ? entities.filter(e => e.human && e !== player && !e.left) : allies();
+function addNameTag(e, enemy) {
   const c = document.createElement('canvas'); c.width = 320; c.height = 96;
   const tex = new THREE.CanvasTexture(c);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
   sp.scale.set(0.24, 0.072, 1); sp.renderOrder = 10;
   scene.add(sp);
-  e.tag = { sp, c, g: c.getContext('2d'), tex, t: 0 };
+  e.tag = { sp, c, g: c.getContext('2d'), tex, t: 0, color: enemy ? '#ff7a6a' : '#5ff3ff' };
 }
 function drawTag(e, dist) {
   const { g, c, tex } = e.tag;
@@ -6398,7 +6452,7 @@ function drawTag(e, dist) {
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = 'bold 34px system-ui, sans-serif';
   g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.strokeText(e.name, 160, 26);
-  g.fillStyle = '#5ff3ff'; g.fillText(e.name, 160, 26);
+  g.fillStyle = e.tag.color; g.fillText(e.name, 160, 26);
   g.font = 'bold 22px system-ui, sans-serif';
   g.strokeText(`${Math.round(dist)} m`, 160, 58); g.fillStyle = '#ffffff'; g.fillText(`${Math.round(dist)} m`, 160, 58);
   const w = 200, x0 = 60;
@@ -6409,8 +6463,7 @@ function drawTag(e, dist) {
 }
 let teamKey = '';
 function updateTeam(dt) {
-  const list = allies();
-  for (const e of list) {
+  for (const e of tagged()) {
     if (!e.tag) continue;
     const show = e.alive && e.mode !== 'ship';
     e.tag.sp.visible = show;
@@ -6419,6 +6472,7 @@ function updateTeam(dt) {
     if ((e.tag.t -= dt) <= 0) { e.tag.t = 0.25; drawTag(e, camera.position.distanceTo(e.pos)); }
   }
   // panneau en haut à gauche
+  const list = allies();
   const ref = player.mode === 'ship' ? ship.pos : player.pos;
   const key = list.map(e => [e.id, e.alive, Math.round(e.hp), Math.round(e.shield), Math.round(e.pos.distanceTo(ref) / 5)].join()).join('|');
   if (key === teamKey) return;
@@ -6429,6 +6483,15 @@ function updateTeam(dt) {
       <div class="mb"><div style="width:${e.alive ? Math.max(0, e.shield) : 0}%;background:#55b8ff"></div></div>
       <div class="mb"><div style="width:${e.alive ? Math.max(0, e.hp) : 0}%;background:#7bdc4a"></div></div></div>`;
   }).join('');
+}
+function drawArenaMap(ctx, toS, k) {
+  const [x0, y0] = toS(ARENA.x - ARENA.half, ARENA.z - ARENA.half);
+  ctx.fillStyle = 'rgba(44,52,70,0.9)'; ctx.fillRect(x0, y0, ARENA.half * 2 * k, ARENA.half * 2 * k);
+  ctx.strokeStyle = '#5ff3ff'; ctx.lineWidth = 2; ctx.strokeRect(x0, y0, ARENA.half * 2 * k, ARENA.half * 2 * k);
+  for (const e of entities) if (e.alive && e !== player && e.human && !e.left) {
+    const [x, y] = toS(e.pos.x, e.pos.z);
+    ctx.fillStyle = '#ff7a6a'; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+  }
 }
 // alliés sur la mini-carte (collés au bord s'ils sont trop loin) et sur la grande carte
 function drawAllies(ctx, toS, W, clampEdge) {
@@ -6447,6 +6510,207 @@ function drawAllies(ctx, toS, W, clampEdge) {
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(e.name, x, y - 9);
     ctx.fillStyle = '#5ff3ff'; ctx.fillText(e.name, x, y - 9);
   }
+}
+
+/* =====================================================================
+   16d. MODE ARÈNE — entre potes uniquement, petite carte, réapparition infinie, équipement au choix
+   ===================================================================== */
+const ARENA = { active: false, built: false, x: 0, z: -540, y: 30, half: 32, goal: 0, spawns: [], respawnT: 0, decay: 45 };
+const LOADOUT_KEY = 'overdrop_loadout_v1';
+const LOADOUT_CHOICES = [...Object.keys(WEAPONS).map(k => ({ id: k, kind: 'weapon', name: WEAPONS[k].name })), ...Object.keys(HEALS).map(k => ({ id: k, kind: 'heal', name: HEALS[k].name }))];
+let loadout = [{ id: 'ar', r: 4 }, { id: 'shotgun', r: 4 }, { id: 'smg', r: 3 }, { id: 'medkit' }, { id: 'bigshield' }];
+try { const l = JSON.parse(localStorage.getItem(LOADOUT_KEY) || 'null'); if (Array.isArray(l) && l.length === 5) loadout = l; } catch (e) {}
+const saveLoadout = () => { try { localStorage.setItem(LOADOUT_KEY, JSON.stringify(loadout)); } catch (e) {} };
+const isArena = () => ARENA.active;
+
+// --- construction de l'arène : identique chez tout le monde (aucun hasard)
+function buildArena() {
+  if (ARENA.built) return;
+  ARENA.built = true;
+  const { x: AX, z: AZ, y: Y, half: H } = ARENA;
+  const parts = { floor: [], wall: [], crate: [], neon: [], dark: [] };
+  const box = (kind, x0, y0, z0, x1, y1, z1, solid = true, extra) => {
+    const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+    if (extra && extra.ramp) {        // plan incliné : on abaisse le dessus côté bas de la rampe
+      const P = g.attributes.position, h = y1 - y0, L = extra.ramp.axis === 'z' ? z1 - z0 : x1 - x0;
+      for (let i = 0; i < P.count; i++) {
+        if (P.getY(i) <= 0) continue;
+        let t = ((extra.ramp.axis === 'z' ? P.getZ(i) : P.getX(i)) + L / 2) / L;
+        if (extra.ramp.dir < 0) t = 1 - t;
+        P.setY(i, -h / 2 + Math.max(0.08, t * h));
+      }
+      g.computeVertexNormals();
+    }
+    g.translate(AX + (x0 + x1) / 2, Y + (y0 + y1) / 2, AZ + (z0 + z1) / 2);
+    parts[kind].push(g);
+    if (solid) { const b = addCollider(AX + x0, Y + y0, AZ + z0, AX + x1, Y + y1, AZ + z1); if (extra) Object.assign(b, extra); return b; }
+  };
+  const mirror = (fn) => { fn(1); fn(-1); };
+  // dalle principale + bordure lumineuse
+  box('floor', -H, -3, -H, H, 0, H);
+  for (let i = -H + 4; i < H; i += 8) { box('dark', i - 0.04, 0, -H, i + 0.04, 0.02, H, false); box('dark', -H, 0, i - 0.04, H, 0.02, i + 0.04, false); }
+  mirror(s => { box('neon', -H, 0, s * H - 0.3, H, 0.5, s * H + 0.3); box('neon', s * H - 0.3, 0, -H, s * H + 0.3, 0.5, H); });
+  // piliers sous la dalle (décor)
+  for (const px of [-H + 3, 0, H - 3]) for (const pz of [-H + 3, 0, H - 3]) box('dark', px - 1.2, -40, pz - 1.2, px + 1.2, -3, pz + 1.2, false);
+  // barrière invisible
+  mirror(s => { addCollider(AX + s * H - (s > 0 ? 0 : 1), Y - 3, AZ - H - 1, AX + s * H + (s > 0 ? 1 : 0), Y + 40, AZ + H + 1); addCollider(AX - H - 1, Y - 3, AZ + s * H - (s > 0 ? 0 : 1), AX + H + 1, Y + 40, AZ + s * H + (s > 0 ? 1 : 0)); });
+  // abris de départ (un de chaque côté)
+  mirror(s => {
+    box('wall', -6, 0, s * 29.5 - 0.5, 6, 3.2, s * 29.5 + 0.5);
+    box('wall', -6.5, 0, s * 24, -5.5, 3.2, s * 29.5);
+    box('wall', 5.5, 0, s * 24, 6.5, 3.2, s * 29.5);
+    box('dark', -6.5, 3.2, s * 24, 6.5, 3.6, s * 30);
+    box('neon', -6, 3.6, s * 29.6 - 0.15, 6, 3.75, s * 29.6 + 0.15, false);
+  });
+  // tour centrale : étage à 4 m, rampes de chaque côté, piliers et parapets
+  box('dark', -4, 3.6, -4, 4, 4, 4);
+  for (const px of [-3.6, 3.6]) for (const pz of [-3.6, 3.6]) box('wall', px - 0.4, 0, pz - 0.4, px + 0.4, 3.6, pz + 0.4);
+  mirror(s => box('wall', s * 4 - 0.3, 4, -4, s * 4 + 0.3, 5.1, 4));
+  box('crate', -1.6, 0, 4, 1.6, 4, 12, true, { ramp: { axis: 'z', dir: -1 } });
+  box('crate', -1.6, 0, -12, 1.6, 4, -4, true, { ramp: { axis: 'z', dir: 1 } });
+  box('neon', -4, 4, -0.15, 4, 4.05, 0.15, false);
+  // murets de couverture
+  mirror(sx => mirror(sz => box('wall', sx * 9, 0, sz * 9 - 0.4, sx * 15, 2.1, sz * 9 + 0.4)));
+  mirror(sx => box('wall', sx * 14 - 0.4, 0, -3, sx * 14 + 0.4, 2.1, 3));
+  // passerelles latérales avec rampes
+  mirror(sx => {
+    const x0 = sx > 0 ? 21 : -27, x1 = sx > 0 ? 27 : -21;
+    box('dark', x0, 2.1, -8, x1, 2.5, 8);
+    for (const pz of [-7, 0, 7]) box('wall', (x0 + x1) / 2 - 0.4, 0, pz - 0.4, (x0 + x1) / 2 + 0.4, 2.1, pz + 0.4);
+    box('crate', x0 + 1, 0, 8, x1 - 1, 2.5, 14, true, { ramp: { axis: 'z', dir: -1 } });
+    box('crate', x0 + 1, 0, -14, x1 - 1, 2.5, -8, true, { ramp: { axis: 'z', dir: 1 } });
+    box('wall', sx > 0 ? x1 - 0.4 : x0, 2.5, -8, sx > 0 ? x1 : x0 + 0.4, 3.5, 8);
+  });
+  // caisses
+  const crate = (x, z, s = 2, y0 = 0) => box('crate', x - s / 2, y0, z - s / 2, x + s / 2, y0 + s, z + s / 2);
+  mirror(sx => mirror(sz => { crate(sx * 20, sz * 20); crate(sx * 21.6, sz * 20, 1.2); crate(sx * 20, sz * 20, 1.2, 2); crate(sx * 7, sz * 18); }));
+  mirror(sx => crate(sx * 9, 0, 1.6));
+  // assemblage des maillages par matériau (peu d'appels de dessin)
+  const mats = { floor: lambert(0x2c3446), wall: lambert(0x8fa3b8), crate: lambert(0xd98a3a), dark: lambert(0x1a2030), neon: new THREE.MeshBasicMaterial({ color: 0x5ff3ff }) };
+  for (const k in parts) if (parts[k].length) {
+    const m = new THREE.Mesh(mergeGeometries(parts[k]), mats[k]);
+    m.castShadow = k !== 'neon'; m.receiveShadow = true;
+    scene.add(m);
+  }
+  ARENA.spawns = [[0, 26.5], [0, -26.5], [-24, 20], [24, -20], [24, 20], [-24, -20], [-13, 0], [13, 0]].map(([x, z]) => new THREE.Vector3(AX + x, Y + 0.05, AZ + z));
+}
+function arenaSpawnPoint(e) {
+  const others = entities.filter(o => o !== e && o.alive);
+  if (!others.length) return ARENA.spawns[e.id % ARENA.spawns.length];
+  let best = ARENA.spawns[0], bd = -1;
+  for (const s of ARENA.spawns) {
+    const d = Math.min(...others.map(o => o.pos.distanceTo(s)));
+    if (d > bd) { bd = d; best = s; }
+  }
+  return best;
+}
+// équipe l'entité selon l'équipement choisi (arme : rareté choisie, soins : pile pleine)
+function applyLoadout(e) {
+  e.inv = loadout.map(l => {
+    if (!l || !l.id) return null;
+    if (WEAPONS[l.id]) return makeWeapon(l.id, Math.max(0, Math.min(4, l.r ?? 4)));
+    if (HEALS[l.id]) return { kind: 'heal', type: l.id, count: HEALS[l.id].stack };
+    return null;
+  });
+  for (const k in AMMO) e.ammo[k] = 999;
+  e.bois = 300; e.pierre = 200; e.metal = 100;
+  e.sel = Math.max(0, e.inv.findIndex(Boolean));
+}
+function arenaSpawn(e) {
+  const s = arenaSpawnPoint(e);
+  e.alive = true; e.hp = 100; e.shield = 100;
+  e.pos.copy(s); e.vel.set(0, 0, 0); e.mode = 'ground'; e.onGround = true; e.landedOnce = true; e.landedAt = gameTime;
+  e.buildMode = false; e.channel = null; e.reloadT = 0; e.healT = 0; e.killer = null; e.deathCause = '';
+  e.yaw = Math.atan2(-(ARENA.x - s.x), -(ARENA.z - s.z));
+  e.model.root.visible = true;
+  e.netDeadSent = false; e.netPos = null;
+  if (e === player) {
+    applyLoadout(e);
+    camYaw = e.yaw; spectating = false; spectateTarget = null;
+    $('respawn').classList.add('hidden');
+    if (isClient()) netSend({ t: 'revive', p: [r2(e.pos.x), r2(e.pos.y), r2(e.pos.z)] });
+  }
+  if (isHost()) netBroadcast({ t: 'revive', id: e.id }, e.remote || undefined);
+}
+// mort dans l'arène : écran de réapparition au lieu de la fin de partie
+function arenaDeath() {
+  player.buildMode = false;
+  ARENA.respawnT = 3;
+  if (invOpen) { invOpen = false; $('invPanel').classList.add('hidden'); }
+  $('respawn').classList.remove('hidden');
+  $('respawnBy').textContent = player.deathCause ? 'Éliminé ' + player.deathCause : 'Éliminé';
+  $('respawnKey').textContent = kl('loadout');
+}
+function updateArena(dt) {
+  if (!isArena()) return;
+  if (player && !player.alive && !gameOver && !loadoutOpen) {
+    ARENA.respawnT -= dt;
+    $('respawnT').textContent = Math.max(0, ARENA.respawnT).toFixed(1);
+    if (ARENA.respawnT <= 0) arenaSpawn(player);
+  }
+  // chute hors de l'arène
+  if (player && player.alive && player.pos.y < ARENA.y - 8) applyDamage(player, 999, null, 'chute', false, true);
+  // les constructions disparaissent au bout d'un moment pour garder l'arène propre
+  if (!isClient()) for (const st of [...structures.values()]) if (gameTime - (st.born || 0) > ARENA.decay) damageStructure(st, 1e9);
+  // tableau des scores
+  const list = entities.filter(e => e.human && !e.left).sort((a, b) => b.kills - a.kills || (a.deaths || 0) - (b.deaths || 0));
+  const key = list.map(e => [e.id, e.kills, e.deaths || 0, e.alive].join()).join('|') + ARENA.goal;
+  if (key !== ARENA.scoreKey) {
+    ARENA.scoreKey = key;
+    $('arenaScore').innerHTML = `<div class="asT">ARÈNE · ${ARENA.goal ? 'premier à ' + ARENA.goal : 'score libre'}</div>` +
+      list.map(e => `<div class="asP${e === player ? ' me' : ''}${e.alive ? '' : ' dead'}"><b>${e.kills}</b><span>${e.name.replace(/</g, '&lt;')}</span><small>${e.deaths || 0} mort${(e.deaths || 0) > 1 ? 's' : ''}</small></div>`).join('');
+  }
+}
+function arenaCheckGoal(killer) {
+  if (isClient() || !isArena() || !ARENA.goal || !killer || gameOver) return;
+  if (killer.kills >= ARENA.goal) endArena();
+}
+function endArena() {
+  if (gameOver) return;
+  const top = entities.filter(e => e.human && !e.left).sort((a, b) => b.kills - a.kills)[0] || null;
+  if (isHost()) netBroadcast({ t: 'end', w: top ? top.id : -1 });
+  showArenaEnd(top);
+}
+function showArenaEnd(top) {
+  gameOver = true;
+  $('respawn').classList.add('hidden');
+  const list = entities.filter(e => e.human && !e.left).sort((a, b) => b.kills - a.kills);
+  const rank = list.indexOf(player) + 1;
+  $('endTitle').textContent = top === player ? 'VICTOIRE DANS L\'ARÈNE !' : 'FIN DE L\'ARÈNE';
+  $('endTitle').className = top === player ? 'win' : '';
+  $('endSub').textContent = top ? `${top.name} gagne avec ${top.kills} élimination${top.kills > 1 ? 's' : ''}` : 'Partie terminée';
+  $('endPlace').textContent = '#' + (rank || '–'); $('endKills').textContent = player.kills;
+  $('endRewards').innerHTML = list.map(e => `<div class="rwl">${e.name.replace(/</g, '&lt;')} : ${e.kills} élim. · ${e.deaths || 0} morts</div>`).join('') +
+    '<div class="rwl" style="opacity:.7">Mode arène : pas de récompenses (c\'est de l\'entraînement entre potes)</div>';
+  $('btnSpectate').classList.add('hidden');
+  document.exitPointerLock?.();
+  setTimeout(() => $('endScreen').classList.remove('hidden'), 600);
+}
+// --- fenêtre « Mon équipement »
+let loadoutOpen = false;
+function openLoadout() {
+  loadoutOpen = true;
+  if (state === 'play') document.exitPointerLock?.();
+  const opt = (sel) => '<option value="">— vide —</option>' +
+    `<optgroup label="Armes">${LOADOUT_CHOICES.filter(c => c.kind === 'weapon').map(c => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${c.name}</option>`).join('')}</optgroup>` +
+    `<optgroup label="Soins">${LOADOUT_CHOICES.filter(c => c.kind === 'heal').map(c => `<option value="${c.id}"${sel === c.id ? ' selected' : ''}>${c.name}</option>`).join('')}</optgroup>`;
+  const rar = (r) => RARITY.map((R, i) => `<option value="${i}"${(r ?? 4) === i ? ' selected' : ''}>${R.name}</option>`).join('');
+  openModal(`<h3>Mon équipement d'arène</h3><p class="muted">Tes 5 cases à chaque réapparition. Munitions illimitées, matériaux fournis.</p>
+    ${loadout.map((l, i) => `<div class="kr"><span>Case ${i + 1}</span><select data-lo="${i}">${opt(l && l.id)}</select><select data-lr="${i}"${l && WEAPONS[l.id] ? '' : ' disabled'}>${rar(l && l.r)}</select></div>`).join('')}
+    <div class="mrow" style="margin-top:12px"><button class="btn" id="loDone">ENREGISTRER</button></div>`);
+  $('modalBox').classList.add('keys');
+  $('modalBox').querySelectorAll('select').forEach(sl => sl.onchange = () => {
+    const i = +(sl.dataset.lo ?? sl.dataset.lr);
+    const t = $('modalBox').querySelector(`select[data-lo="${i}"]`).value, r = +$('modalBox').querySelector(`select[data-lr="${i}"]`).value;
+    loadout[i] = t ? (WEAPONS[t] ? { id: t, r } : { id: t }) : null;
+    $('modalBox').querySelector(`select[data-lr="${i}"]`).disabled = !(t && WEAPONS[t]);
+    saveLoadout();
+  });
+  $('loDone').onclick = closeLoadout;
+}
+function closeLoadout() {
+  loadoutOpen = false; $('modalBox').classList.remove('keys'); closeModal();
+  if (state === 'play' && !gameOver) { if (player.alive) lockPointer(); else toast('Équipement enregistré : il sera utilisé à ta réapparition'); }
 }
 
 /* =====================================================================
@@ -6498,7 +6762,7 @@ function startSolo(opts = {}) {
   }
   for (const k in mstats) mstats[k] = 0;
   matchDone = false;
-  if (!C) createBots(opts.humans ? opts.humans.length : 0);
+  if (!C && !opts.arena) createBots(opts.humans ? opts.humans.length : 0);
   setupStorm();
   gameTime = 0; gameOver = false; spectating = false;
   if (C) {
@@ -6506,13 +6770,24 @@ function startSolo(opts = {}) {
     Object.assign(power, C.power); train.theta = C.train; gameTime = C.time;
   }
   if (online() && NET.team) for (const e of entities) if (e.human && e !== player) addNameTag(e);
+  if (opts.arena) {
+    ARENA.active = true; ARENA.goal = opts.goal || 0;
+    buildArena();
+    ship.active = false; if (ship.mesh) ship.mesh.visible = false;
+    storm.phase = STORM_PHASES.length; storm.cur = { x: 0, z: 0, r: 5000 }; storm.next = { x: 0, z: 0, r: 5000 }; storm.timer = 0; storm.shrinking = false;
+    if (storm.mesh) storm.mesh.visible = false;
+    for (const e of entities) { if (e !== player) addNameTag(e, true); e.deaths = 0; arenaSpawn(e); }
+    $('arenaScore').classList.remove('hidden');
+    $('btnLoadoutPause').classList.remove('hidden');
+    $('btnEndArena').classList.toggle('hidden', isClient());
+  }
   camYaw = Math.atan2(-ship.dir.x, -ship.dir.z) + 0.8; camPitch = -0.35;
   $('playerName').textContent = name; $('playerName').style.color = player.color;
   $('home').classList.add('hidden'); $('hud').classList.remove('hidden');
   $('shipHint').classList.remove('hidden');
   state = 'play'; paused = false;
   lockPointer();
-  flashCenter('Bienvenue à bord ! Saute quand tu veux.');
+  flashCenter(isArena() ? 'ARÈNE · que le meilleur gagne !' : 'Bienvenue à bord ! Saute quand tu veux.');
 }
 $('btnSolo').onclick = () => startSolo();
 $('pseudo').addEventListener('keydown', e => { if (e.key === 'Enter' && !NET.role) startSolo(); });
@@ -6579,7 +6854,7 @@ canvas.addEventListener('click', () => { if (invOpen) { closeInventory(); return
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
   if (locked && state === 'play') { paused = false; $('pause').classList.add('hidden'); }
-  else if (!locked && state === 'play' && !invOpen) showPause();
+  else if (!locked && state === 'play' && !invOpen && !loadoutOpen) showPause();
 });
 document.addEventListener('mousemove', e => {
   if (state !== 'play' || paused || document.pointerLockElement !== canvas) return;
@@ -6635,6 +6910,7 @@ function doAction(a) {
     case 'pRamp': enterBuild('ramp'); break;
     case 'pRoof': enterBuild('roof'); break;
     case 'mat': cycleMat(); break;
+    case 'loadout': if (isArena()) openLoadout(); break;
     case 'jump':
       if (p.alive && p.mode === 'zip') detachZip(p, true);
       if (p.alive && p.mode === 'ship' && ship.t > 1.5) jumpFromShip(p);
@@ -6665,6 +6941,7 @@ function simulateClient(dt) {
   updateLoot(dt);
   updateStructures(dt);
   updateWorldObjects(dt);
+  updateArena(dt);
 }
 function simulate(dt) {
   if (isClient()) { simulateClient(dt); return; }
@@ -6680,6 +6957,7 @@ function simulate(dt) {
   updateCore(dt);
   updateStructures(dt);
   updateWorldObjects(dt);
+  updateArena(dt);
   if (isHost()) updateMirrors(dt);
 }
 // Boucle principale
@@ -6728,7 +7006,7 @@ function loop() {
       hudTime = 0;
       const f = spectating && spectateTarget ? spectateTarget : player;
       const fp = f.mode === 'ship' ? ship.pos : f.pos;
-      $('zoneName').textContent = f.mode === 'ship' ? 'À bord du dirigeable' : zoneAt(fp.x, fp.z, fp.y);
+      $('zoneName').textContent = isArena() ? 'Arène céleste' : f.mode === 'ship' ? 'À bord du dirigeable' : zoneAt(fp.x, fp.z, fp.y);
       $('coords').textContent = spectating && spectateTarget ? `Tu regardes ${spectateTarget.name}` : `Altitude ${fp.y.toFixed(0)} m`;
     }
   }
@@ -6758,7 +7036,7 @@ function generateWorld(s) {
   buildMapImage();
   $('seedInfo').textContent = `Graine de l'île : ${seed}`;
 }
-window.__game = { fastForward(sec) { for (let t = 0; t < sec; t += 0.05) simulate(0.05); }, jump() { jumpFromShip(player); }, cam(y, p) { camYaw = y; camPitch = p; }, findInteractable, toggleInventory, doAction, openKeysModal, get keymap() { return keymap; }, get invOpen() { return invOpen; }, NET, netCreateRoom, netJoinRoom, startOnlineHost, interact, applyDamage, fireWeapon, placeStructure, buildSpec, netTick(sec) { for (let t = 0; t < sec; t += 0.05) { simulate(0.05); if (isHost()) netHostTick(0.05); else if (isClient()) netClientTick(0.05); } }, pickupById, structures, get seed() { return seed; }, profile, mstats, finishMatch, showTab, addXP, syncPass, PASS_REWARDS, setTime(t) { gameTime = t; }, bores, LANDMARKS, POIS, train, zips, fans, canyonPoint, groundAt, terminals, repairs, power, build() { const out = []; for (const [t, y, pi] of [['wall', 0, 0], ['wall', Math.PI / 2, 0], ['wall', Math.PI, 0], ['ramp', -Math.PI / 2, 0], ['floor', 0, 0.8]]) out.push(t + ':' + placeStructure(buildSpec(player, t, y, pi), player)); return out.join(' ') + ' bois=' + player.bois; }, kill() { applyDamage(player, 999, entities.find(e => e.ai && e.alive), 'test', false); }, core, keys, place(t, y, pi) { return placeStructure(buildSpec(player, t, y, pi), player); }, toCore(e) { core.pos.copy(e.pos).y += 1; }, spawnPickup, makeWeapon, addContainer, entities, storm, ship, pickups, chests, get player() { return player; }, get time() { return gameTime; } };
+window.__game = { fastForward(sec) { for (let t = 0; t < sec; t += 0.05) simulate(0.05); }, jump() { jumpFromShip(player); }, cam(y, p) { camYaw = y; camPitch = p; }, findInteractable, toggleInventory, doAction, openKeysModal, get keymap() { return keymap; }, get invOpen() { return invOpen; }, NET, ARENA, get loadout() { return loadout; }, endArena, openLoadout, netCreateRoom, netJoinRoom, startOnlineHost, interact, applyDamage, fireWeapon, placeStructure, buildSpec, netTick(sec) { for (let t = 0; t < sec; t += 0.05) { simulate(0.05); if (isHost()) netHostTick(0.05); else if (isClient()) netClientTick(0.05); } }, pickupById, structures, get seed() { return seed; }, profile, mstats, finishMatch, showTab, addXP, syncPass, PASS_REWARDS, setTime(t) { gameTime = t; }, bores, LANDMARKS, POIS, train, zips, fans, canyonPoint, groundAt, terminals, repairs, power, build() { const out = []; for (const [t, y, pi] of [['wall', 0, 0], ['wall', Math.PI / 2, 0], ['wall', Math.PI, 0], ['ramp', -Math.PI / 2, 0], ['floor', 0, 0.8]]) out.push(t + ':' + placeStructure(buildSpec(player, t, y, pi), player)); return out.join(' ') + ' bois=' + player.bois; }, kill() { applyDamage(player, 999, entities.find(e => e.ai && e.alive), 'test', false); }, core, keys, place(t, y, pi) { return placeStructure(buildSpec(player, t, y, pi), player); }, toCore(e) { core.pos.copy(e.pos).y += 1; }, spawnPickup, makeWeapon, addContainer, entities, storm, ship, pickups, chests, get player() { return player; }, get time() { return gameTime; } };
 loop();
 setTimeout(() => {
   const urlSeed = new URLSearchParams(location.search).get('seed');
