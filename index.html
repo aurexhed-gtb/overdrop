@@ -3976,15 +3976,54 @@ const rampMat = new THREE.MeshLambertMaterial({ color: 0x7f8e9c });
 const damagedMat = new THREE.MeshLambertMaterial({ color: 0xb07a5a });
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x5fb8ff, transparent: true, opacity: 0.35, depthWrite: false });
 // où irait une pièce, selon la position et la direction du regard (grille de 4 m, étages de 3,5 m)
+// ---------- GRAVITÉ : une pièce doit être reliée au sol (directement ou par d'autres pièces)
+const colArr = b => [b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ];
+function boxesTouch(a, b, eps = 0.2) {
+  return a[0] <= b[3] + eps && a[3] >= b[0] - eps && a[1] <= b[4] + eps && a[4] >= b[1] - eps && a[2] <= b[5] + eps && a[5] >= b[2] - eps;
+}
+// la pièce repose-t-elle sur le terrain, l'eau ou un élément du décor (bâtiment, rocher, arène…) ?
+function boxGrounded(bx) {
+  const [x0, y0, z0, x1, y1, z1] = bx;
+  const ix = Math.min(0.3, (x1 - x0) / 2), iz = Math.min(0.3, (z1 - z0) / 2);
+  for (const [x, z] of [[x0 + ix, z0 + iz], [x1 - ix, z0 + iz], [x0 + ix, z1 - iz], [x1 - ix, z1 - iz], [(x0 + x1) / 2, (z0 + z1) / 2]]) {
+    const h = Math.max(groundAt(x, y0 + 1, z), CONFIG.WATER - 1);
+    if (y0 <= h + 0.5) return true;
+  }
+  for (const b of queryColliders(x0 - 0.2, z0 - 0.2, x1 + 0.2, z1 + 0.2)) {
+    if (b.struct) continue;
+    if (b.minX <= x1 + 0.2 && b.maxX >= x0 - 0.2 && b.minZ <= z1 + 0.2 && b.maxZ >= z0 - 0.2 && b.minY <= y1 + 0.2 && b.maxY >= y0 - 0.3) return true;
+  }
+  return false;
+}
+function structSupported(sp) {
+  if (boxGrounded(sp.box)) return true;
+  for (const st of structures.values()) if (boxesTouch(colArr(st.box), sp.box)) return true;
+  return false;
+}
+// après une destruction : tout ce qui n'est plus relié au sol s'effondre
+let supportDirty = false;
+function collapseUnsupported() {
+  const list = [...structures.values()];
+  const ok = new Set(list.filter(st => st.grounded));
+  const queue = [...ok];
+  while (queue.length) {
+    const a = queue.pop(), ab = colArr(a.box);
+    for (const b of list) if (!ok.has(b) && boxesTouch(ab, colArr(b.box))) { ok.add(b); queue.push(b); }
+  }
+  for (const st of list) if (!ok.has(st)) damageStructure(st, 1e9);
+}
 // rampe sous les pieds (pour enchaîner les rampes en marchant, sans sauter)
 function rampUnder(e) {
   const p = e.pos;
+  let best = null, bd = 0.7;
   for (const b of queryColliders(p.x - 0.1, p.z - 0.1, p.x + 0.1, p.z + 0.1)) {
-    if (!b.ramp || p.x < b.minX || p.x > b.maxX || p.z < b.minZ || p.z > b.maxZ) continue;
-    if (p.y < b.minY - 0.3 || p.y > b.maxY + 0.3) continue;
-    return b;
+    if (!b.ramp || p.x < b.minX - 0.05 || p.x > b.maxX + 0.05 || p.z < b.minZ - 0.05 || p.z > b.maxZ + 0.05) continue;
+    let t = b.ramp.axis === 'x' ? (p.x - b.minX) / (b.maxX - b.minX) : (p.z - b.minZ) / (b.maxZ - b.minZ);
+    if (b.ramp.dir < 0) t = 1 - t;
+    const d = Math.abs(b.minY + Math.min(1, Math.max(0, t)) * (b.maxY - b.minY) - p.y);
+    if (d < bd) { bd = d; best = b; }        // la rampe dont la pente est sous nos pieds (et pas sa voisine)
   }
-  return null;
+  return best;
 }
 function buildSpec(e, type, yaw, pitch) {
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
@@ -4012,6 +4051,7 @@ function buildSpec(e, type, yaw, pitch) {
       L = onRamp > 0 ? rl + 1 : (type === 'ramp' ? rl - 1 : rl);
       if (onRamp < 0 && type === 'ramp') sp.dir = -sgn;     // en descendant, la rampe suivante descend aussi
     }
+    else if (type === 'ramp' && pitch > 0.35) L += 1;     // regarder vers le haut : la rampe vise l'étage du dessus
     if (type === 'roof') L += 1;
     if (type === 'floor' && pitch > 0.6) L += 1;
     sp.L = L;
@@ -4068,6 +4108,8 @@ function placeStructure(sp, owner, fromNet) {
   sp.mat = mat;
   const free = fromNet || (owner && owner.remote);
   if (structures.has(sp.key) || (!free && owner[mat] < BUILD_COST)) return false;
+  if (!fromNet && !structSupported(sp)) return false;      // pas de construction dans le vide
+  const grounded = boxGrounded(sp.box);                     // calculé avant d'ajouter sa propre collision
   if (isClient() && !fromNet) {          // en ligne : l'hôte pose la pièce pour tout le monde
     if (NET.pendingBuild.has(sp.key)) return false;
     NET.pendingBuild.add(sp.key); owner[mat] -= BUILD_COST;
@@ -4083,7 +4125,7 @@ function placeStructure(sp, owner, fromNet) {
   mesh.scale.setScalar(0.3);
   scene.add(mesh);
   const max = Math.round(PIECES[sp.type].hp * MATS[mat].hp);
-  const st = { key: sp.key, type: sp.type, mat, hp: max * 0.3, max, box, mesh, grow: 0, born: gameTime };   // la pièce se renforce pendant sa pose
+  const st = { key: sp.key, type: sp.type, mat, hp: max * 0.3, max, box, mesh, grow: 0, born: gameTime, grounded };   // la pièce se renforce pendant sa pose
   box.struct = st;
   structures.set(sp.key, st);
   if (owner && owner === player) mstats.builds++;
@@ -4102,6 +4144,7 @@ function damageStructure(st, dmg, fromNet) {
     scene.remove(st.mesh);
     addPuff(st.mesh.position, 0x9fb3c8, 2.2, 0.45);
     playSound('boom', volumeAt(st.mesh.position) * 0.4);
+    if (!isClient()) supportDirty = true;
     if (isHost()) netBroadcast({ t: 'st-', k: st.key });
   } else if (isHost()) netBroadcast({ t: 'std', k: st.key, hp: Math.round(st.hp) });
 }
@@ -4112,6 +4155,7 @@ function markDamaged(st) {
   st.mesh.traverse(o => { if (o.isMesh && o.material === MM.plate) o.material = MM.dmg; });
 }
 function updateStructures(dt) {
+  if (supportDirty) { supportDirty = false; collapseUnsupported(); }
   for (const st of structures.values()) if (st.grow < 1) {
     const k = dt / MATS[st.mat || 'bois'].build;
     st.grow = Math.min(1, st.grow + k);
@@ -4128,7 +4172,7 @@ function updateGhost() {
     ghostMesh = makePieceMesh(sp, true); scene.add(ghostMesh); ghostKey = sp.key;
   }
   ghostMesh.visible = true;
-  ghostMat.color.setHex(player[player.buildMat] >= BUILD_COST && !structures.has(sp.key) ? MATS[player.buildMat].plate : 0xff5050);
+  ghostMat.color.setHex(player[player.buildMat] >= BUILD_COST && !structures.has(sp.key) && structSupported(sp) ? MATS[player.buildMat].plate : 0xff5050);
 }
 // un robot pose un mur entre lui et celui qui lui tire dessus
 function botBuildWall(b, attacker) {
@@ -4902,6 +4946,7 @@ function updatePlayer(dt) {
     if ((mouseDown || clickQueued) && gameTime >= e.nextBuild) {
       const sp = buildSpec(e, e.buildType, camYaw, camPitch);
       if (placeStructure(sp, e)) e.nextBuild = gameTime + 0.12;
+      else if (clickQueued && !structures.has(sp.key) && e[e.buildMat] >= BUILD_COST && !structSupported(sp)) flashCenter('Impossible : la pièce doit toucher le sol ou une autre construction');
       else if (clickQueued && e[e.buildMat] < BUILD_COST) flashCenter(`Pas assez de ${MATS[e.buildMat].name.toLowerCase()} : change de matériau (${kl('mat')}) ou récolte avec la clé (${kl('wrench')})`);
     }
   } else if (e.sel === -1 && mouseDown) {
