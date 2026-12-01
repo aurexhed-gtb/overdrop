@@ -5036,6 +5036,21 @@ function selectSlot(n) {
 }
 
 const _head = new THREE.Vector3(), _fwd = new THREE.Vector3(), _piv = new THREE.Vector3(), _des = new THREE.Vector3(), _tmp = new THREE.Vector3();
+// test de collision pour la caméra : une rampe ne bloque que SOUS sa pente (pas l'air au-dessus)
+function camBlocked(x, y, z, pad) {
+  const list = queryColliders(x - pad, z - pad, x + pad, z + pad);
+  for (const b of list) {
+    if (x <= b.minX - pad || x >= b.maxX + pad || z <= b.minZ - pad || z >= b.maxZ + pad || y <= b.minY - pad || y >= b.maxY + pad) continue;
+    if (b.ramp) {
+      const R = b.ramp;
+      let t = R.axis === 'x' ? (x - b.minX) / (b.maxX - b.minX) : (z - b.minZ) / (b.maxZ - b.minZ);
+      if (R.dir < 0) t = 1 - t;
+      if (y > b.minY + Math.min(1, Math.max(0, t)) * (b.maxY - b.minY) + pad) continue;
+    }
+    return true;
+  }
+  return false;
+}
 function updateCamera(dt) {
   const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
   _fwd.set(-Math.sin(camYaw) * cp, sp, -Math.cos(camYaw) * cp);
@@ -5055,17 +5070,20 @@ function updateCamera(dt) {
     scoped = aim && w && WEAPONS[w.type].scope;
     shoulder = spectating ? 0 : (aim ? 0.7 : 0.85);
     dist = spectating ? 5 : (scoped ? 0.1 : aim ? 2.2 : 4.4);
-    _piv.set(_head.x + Math.cos(camYaw) * shoulder, _head.y + 0.1, _head.z - Math.sin(camYaw) * shoulder);
-    if (pointBlocked(_piv.x, _piv.y, _piv.z, 0.15)) _piv.copy(_head);
+    // épaule : on réduit le décalage s'il y a un mur juste à côté
+    for (const k of [1, 0.5, 0]) {
+      _piv.set(_head.x + Math.cos(camYaw) * shoulder * k, _head.y + 0.1, _head.z - Math.sin(camYaw) * shoulder * k);
+      if (!camBlocked(_piv.x, _piv.y, _piv.z, 0.2)) break;
+    }
     collide = true;
     if (scoped) fovT = settings.fov / 5; else if (aim) fovT = settings.fov - 22; else if (focus.sprint) fovT = settings.fov + 6;
   }
   let frac = 1;
   if (collide) {
     _des.copy(_piv).addScaledVector(_fwd, -dist);
-    for (let i = 1; i <= 16; i++) {
-      _tmp.lerpVectors(_piv, _des, i / 16);
-      if (_tmp.y < groundAt(_tmp.x, _tmp.y, _tmp.z) + 0.3 || pointBlocked(_tmp.x, _tmp.y, _tmp.z, 0.2)) { frac = (i - 1) / 16; break; }
+    for (let i = 1; i <= 24; i++) {
+      _tmp.lerpVectors(_piv, _des, i / 24);
+      if (_tmp.y < groundAt(_tmp.x, _tmp.y, _tmp.z) + 0.3 || camBlocked(_tmp.x, _tmp.y, _tmp.z, 0.22)) { frac = (i - 1) / 24; break; }
     }
   }
   const target = dist * frac;
@@ -5074,7 +5092,8 @@ function updateCamera(dt) {
   camera.rotation.set(camPitch, camYaw, 0);
   if (Math.abs(camera.fov - fovT) > 0.05) { camera.fov += (fovT - camera.fov) * (1 - Math.exp(-12 * dt)); camera.updateProjectionMatrix(); }
   $('scope').classList.toggle('hidden', !scoped);
-  if (player.alive && player.mode !== 'ship') player.model.root.visible = !scoped;
+  // caméra collée au robot (couloir, coin de mur, plafond bas) : on le masque pour ne pas voir l'intérieur du modèle
+  if (player.alive && player.mode !== 'ship') player.model.root.visible = !scoped && !(collide && focus === player && camDist < 1.05);
   const sp2 = focus.mode === 'ship' ? ship.pos : focus.pos;
   sun.position.set(sp2.x + sunOff.x, Math.max(sp2.y, 0) + sunOff.y, sp2.z + sunOff.z);
   sun.target.position.copy(sp2);
