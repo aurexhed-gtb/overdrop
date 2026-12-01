@@ -3976,12 +3976,26 @@ const rampMat = new THREE.MeshLambertMaterial({ color: 0x7f8e9c });
 const damagedMat = new THREE.MeshLambertMaterial({ color: 0xb07a5a });
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x5fb8ff, transparent: true, opacity: 0.35, depthWrite: false });
 // où irait une pièce, selon la position et la direction du regard (grille de 4 m, étages de 3,5 m)
+// rampe sous les pieds (pour enchaîner les rampes en marchant, sans sauter)
+function rampUnder(e) {
+  const p = e.pos;
+  for (const b of queryColliders(p.x - 0.1, p.z - 0.1, p.x + 0.1, p.z + 0.1)) {
+    if (!b.ramp || p.x < b.minX || p.x > b.maxX || p.z < b.minZ || p.z > b.maxZ) continue;
+    if (p.y < b.minY - 0.3 || p.y > b.maxY + 0.3) continue;
+    return b;
+  }
+  return null;
+}
 function buildSpec(e, type, yaw, pitch) {
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
   let L = Math.floor((e.pos.y + 0.3) / LEVEL);
   const axisX = Math.abs(fx) >= Math.abs(fz);
   const sgn = axisX ? (Math.sign(fx) || 1) : (Math.sign(fz) || 1);
   const pgx = Math.floor(e.pos.x / GRID), pgz = Math.floor(e.pos.z / GRID);
+  // sur une rampe : la pièce posée devant prend la hauteur du bout de la rampe vers lequel on regarde
+  const ru = (type === 'ramp' || type === 'floor') ? rampUnder(e) : null;
+  let onRamp = 0;     // +1 on regarde vers le haut de la rampe, -1 vers le bas
+  if (ru && ru.ramp.axis === (axisX ? 'x' : 'z')) onRamp = ru.ramp.dir === sgn ? 1 : -1;
   const sp = { type, L, axis: axisX ? 'x' : 'z', dir: sgn };
   if (type === 'wall') {
     if (pitch > 0.75) L += 1;
@@ -3991,13 +4005,20 @@ function buildSpec(e, type, yaw, pitch) {
   } else {
     let gx = pgx, gz = pgz;
     if (type !== 'roof' && !(type === 'floor' && pitch < -0.6)) { gx = Math.floor((e.pos.x + fx * 3) / GRID); gz = Math.floor((e.pos.z + fz * 3) / GRID); }
+    if (onRamp) {
+      const rl = Math.round(ru.minY / LEVEL), rgx = Math.floor((ru.minX + 0.1) / GRID), rgz = Math.floor((ru.minZ + 0.1) / GRID);
+      // case devant la rampe dans le sens du regard (même si on est encore en bas de la rampe)
+      gx = rgx + (axisX ? sgn : 0); gz = rgz + (axisX ? 0 : sgn);
+      L = onRamp > 0 ? rl + 1 : (type === 'ramp' ? rl - 1 : rl);
+      if (onRamp < 0 && type === 'ramp') sp.dir = -sgn;     // en descendant, la rampe suivante descend aussi
+    }
     if (type === 'roof') L += 1;
     if (type === 'floor' && pitch > 0.6) L += 1;
     sp.L = L;
     if (type === 'ramp') sp.box = [gx * GRID, L * LEVEL, gz * GRID, gx * GRID + GRID, L * LEVEL + LEVEL, gz * GRID + GRID];
     else sp.box = [gx * GRID, L * LEVEL - 0.1, gz * GRID, gx * GRID + GRID, L * LEVEL + 0.15, gz * GRID + GRID];
   }
-  sp.key = type + ':' + sp.box.map(v => v.toFixed(2)).join(',') + (type === 'ramp' ? sp.axis + sp.dir : '');
+  sp.key = type + ':' + sp.box.map(v => v.toFixed(2)).join(',');
   sp.mat = MATS[e.buildMat] ? e.buildMat : 'bois';
   return sp;
 }
