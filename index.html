@@ -3928,6 +3928,7 @@ const COSMETICS = [
   { id: 'b_m_anneaux', slot: 'back', name: 'Anneaux quantiques', rarity: 5, price: { cr: 3000 }, data: { type: 'qrings' } },
   { id: 'b_m_reacteur', slot: 'back', name: 'Propulseurs stellaires', rarity: 5, price: { cr: 2900 }, data: { type: 'thrusters' } },
   { id: 'g_m_phenix', slot: 'glider', name: 'Phénix', rarity: 5, price: { cr: 3500 }, data: { type: 'phoenix' } },
+  { id: 'g_m_dragon_long', slot: 'glider', name: 'Dragon impérial', rarity: 5, price: { cr: 4000 }, data: { type: 'dragonsurf', surf: true } },
   { id: 'g_m_portail', slot: 'glider', name: 'Portail dimensionnel', rarity: 5, price: { cr: 3200 }, data: { type: 'portal' } },
   { id: 't_m_quantique', slot: 'tool', name: 'Clé quantique', rarity: 5, price: { cr: 2800 }, data: { type: 'quantum' } },
   { id: 't_m_foudre', slot: 'tool', name: 'Marteau de foudre', rarity: 5, price: { cr: 3000 }, data: { type: 'thunder' } },
@@ -4340,6 +4341,131 @@ function buildGliderAcc(type, glider, mats) {
   const { main, dark, accent } = mats;
   const add = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(boxGeo(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; glider.add(m); return m; };
   const struts = () => { for (const sx of [-0.5, 0.5]) add(0.04, 1.2, 0.04, dark, sx, -0.6, 0); };
+  if (type === 'dragonsurf') {                       // dragon chinois sur lequel le robot surfe (rouge et orange, écailles, moustaches, bois, perle enflammée)
+    glider.userData.surf = true;
+    const scaleTex = (() => {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
+      x.fillStyle = '#9a1410'; x.fillRect(0, 0, 256, 128);
+      for (let row = 0; row < 9; row++) for (let col = 0; col < 17; col++) {
+        const cx = col * 16 + (row % 2) * 8, cy = row * 15;
+        const gr = x.createRadialGradient(cx, cy - 4, 1, cx, cy, 11);
+        gr.addColorStop(0, '#ff5a2a'); gr.addColorStop(0.55, '#d8281e'); gr.addColorStop(1, '#7a0c08');
+        x.fillStyle = gr; x.beginPath(); x.arc(cx, cy, 10, 0, Math.PI); x.fill();
+        x.strokeStyle = 'rgba(255,190,80,0.55)'; x.lineWidth = 1.2; x.beginPath(); x.arc(cx, cy, 9.5, 0.15, Math.PI - 0.15); x.stroke();
+      }
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+    })();
+    const red = new THREE.MeshStandardMaterial({ map: scaleTex, roughness: 0.35, metalness: 0.15, envMap: envCube, envMapIntensity: 0.5 });
+    const redP = paintMat(0xd8281e, 'gloss'), orange = paintMat(0xff8a1a, 'gloss'), gold = paintMat(0xf2c230, 'metal'), ivory = paintMat(0xfff4dc, 'gloss'), black = paintMat(0x0c0c10, 'gloss');
+    const flame = glowMat(0xff7a1a, 2.2), flameY = glowMat(0xffd23f, 2.8);
+    const root = new THREE.Group(); glider.add(root);
+    // --- corps : 22 anneaux qui ondulent, plaques de ventre dorées, crête de flammes (sauf là où le robot se tient)
+    const N = 22, segs = [];
+    for (let i = 0; i < N; i++) {
+      const u = i / (N - 1), z = -1.55 + u * 4.6;
+      const r = u < 0.12 ? 0.26 + u * 0.7 : 0.35 * (1 - Math.pow(Math.max(0, u - 0.25) / 0.75, 1.3) * 0.86);
+      const g = new THREE.Group(); g.position.set(0, 0.24, z); root.add(g);
+      const b = gm(new THREE.SphereGeometry(r, 20, 14), red, 0, 0, 0, g); b.scale.set(1, 0.82, 1.35);
+      const belly = gm(new THREE.SphereGeometry(r * 0.82, 16, 10, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45), orange, 0, -r * 0.08, 0, g); belly.scale.set(1, 0.9, 1.3);
+      for (let k = -1; k <= 1; k += 2) gm(new THREE.BoxGeometry(r * 1.1, 0.012, 0.03), gold, 0, -r * 0.7, k * r * 0.4, g);
+      const onBack = z > -0.55 && z < 0.55;
+      if (!onBack && u < 0.97) { const sp = gm(new THREE.ConeGeometry(r * 0.32, r * 0.9, 4), u % 0.1 < 0.05 ? orange : flame, 0, r * 0.95, 0.02, g); sp.rotation.x = 0.45; sp.scale.z = 0.4; }
+      if (onBack) gm(new THREE.CylinderGeometry(r * 0.75, r * 0.75, 0.03, 20), gold, 0, r * 0.8, 0, g);
+      for (const sx of [-1, 1]) if (i % 2 === 0 && u < 0.9) { const fin = gm(new THREE.ConeGeometry(r * 0.18, r * 0.6, 3), orange, sx * r * 1.0, r * 0.1, 0, g); fin.rotation.z = sx * -1.35; fin.scale.z = 0.35; }
+      segs.push([g, z, u]);
+    }
+    // --- pattes à trois griffes dorées
+    const legs = [];
+    for (const [z, sx] of [[-0.95, -1], [-0.95, 1], [1.2, -1], [1.2, 1]]) {
+      const L = new THREE.Group(); L.position.set(sx * 0.28, 0.12, z); root.add(L);
+      const th = gm(new THREE.CylinderGeometry(0.08, 0.06, 0.32, 10), red, 0, -0.14, 0, L); th.rotation.z = sx * 0.4;
+      const ft = new THREE.Group(); ft.position.set(sx * 0.12, -0.3, 0); L.add(ft);
+      gm(new THREE.SphereGeometry(0.1, 12, 10), red, 0, 0.02, 0, ft).scale.set(1, 0.7, 1.3);
+      for (let c = -1; c <= 1; c++) { const cl = gm(new THREE.ConeGeometry(0.03, 0.17, 6), gold, c * 0.055, -0.02, -0.11, ft); cl.rotation.x = -1.75; cl.rotation.z = c * 0.3; }
+      gm(new THREE.SphereGeometry(0.11, 12, 10), red, 0, 0.02, 0, L).scale.set(1, 1.2, 1.1);
+      gm(new THREE.ConeGeometry(0.05, 0.16, 5), flame, sx * 0.06, -0.12, 0.06, L).rotation.x = 2.4;
+      legs.push([L, sx, z]);
+    }
+    // --- queue : plumet de flammes
+    const tail = new THREE.Group(); tail.position.set(0, 0.24, 3.1); root.add(tail);
+    const tailF = [];
+    for (let k = 0; k < 7; k++) { const a = (k - 3) * 0.32; const f = gm(new THREE.ConeGeometry(0.07, 0.6 - Math.abs(k - 3) * 0.08, 6), k % 2 ? flameY : flame, Math.sin(a) * 0.18, Math.cos(a) * 0.05, 0.3, tail); f.rotation.x = Math.PI / 2 + Math.cos(a) * 0.2; f.rotation.z = a; tailF.push(f); }
+    // --- tête
+    const head = new THREE.Group(); head.position.set(0, 0.5, -1.95); root.add(head);
+    const skull = gm(new THREE.SphereGeometry(0.3, 24, 18), red, 0, 0.05, 0.06, head); skull.scale.set(0.95, 0.8, 1.15);
+    const snout = gm(new THREE.SphereGeometry(0.22, 22, 14), red, 0, -0.03, -0.36, head); snout.scale.set(0.85, 0.55, 1.45);
+    gm(new THREE.SphereGeometry(0.15, 16, 10), redP, 0, 0.07, -0.3, head).scale.set(1.1, 0.5, 1.6);              // arête du museau
+    for (const sx of [-1, 1]) {
+      const lip = gm(new THREE.TorusGeometry(0.17, 0.018, 6, 20, Math.PI * 0.9), gold, sx * 0.0, -0.1, -0.42, head); lip.rotation.set(Math.PI / 2, 0, sx > 0 ? -0.1 : Math.PI + 0.1); lip.scale.set(0.75, 1.5, 1);   // lèvre dorée
+      for (let k = 0; k < 3; k++) gm(new THREE.SphereGeometry(0.04, 10, 8), orange, sx * (0.22 + k * 0.025), -0.02 - k * 0.05, -0.02 - k * 0.07, head);   // écailles des joues
+      const ridge = gm(new THREE.CylinderGeometry(0.015, 0.03, 0.2, 8), gold, sx * 0.09, 0.12, -0.26, head); ridge.rotation.x = Math.PI / 2 - 0.35;  // arcade du nez
+    }
+    gm(new THREE.SphereGeometry(0.11, 16, 12), orange, 0, 0.0, -0.64, head).scale.set(1.45, 0.85, 0.9);       // bout du nez
+    for (const sx of [-1, 1]) {
+      gm(new THREE.TorusGeometry(0.035, 0.012, 8, 14), gold, sx * 0.08, 0.04, -0.69, head);                       // narines
+      gm(new THREE.SphereGeometry(0.025, 8, 6), black, sx * 0.08, 0.04, -0.7, head);
+      const eye = gm(new THREE.SphereGeometry(0.085, 18, 14), ivory, sx * 0.17, 0.16, -0.12, head);              // yeux
+      gm(new THREE.SphereGeometry(0.05, 14, 10), gold, sx * 0.2, 0.17, -0.18, head);
+      gm(new THREE.SphereGeometry(0.026, 10, 8), black, sx * 0.215, 0.175, -0.215, head);
+      gm(new THREE.SphereGeometry(0.009, 6, 4), glowMat(0xffffff, 2), sx * 0.205, 0.19, -0.232, head);
+      const brow = gm(new THREE.ConeGeometry(0.06, 0.32, 6), orange, sx * 0.2, 0.27, -0.05, head); brow.rotation.set(-1.3, 0, sx * -0.6); brow.scale.z = 0.5;    // sourcils en flamme
+      const brow2 = gm(new THREE.ConeGeometry(0.035, 0.22, 6), flame, sx * 0.25, 0.3, 0.06, head); brow2.rotation.set(-1.0, 0, sx * -0.9);
+      const frill = new THREE.Group(); frill.position.set(sx * 0.3, 0.0, 0.12); head.add(frill);                  // collerette des joues
+      for (let k = 0; k < 4; k++) { const f = gm(new THREE.ConeGeometry(0.05, 0.3 - k * 0.04, 4), k % 2 ? flame : orange, sx * 0.12, -0.06 + k * 0.07, 0.05, frill); f.rotation.z = sx * -(1.1 + k * 0.15); f.scale.z = 0.35; }
+      // bois de cerf dorés (ramifiés)
+      const ant = new THREE.Group(); ant.position.set(sx * 0.14, 0.3, 0.12); ant.rotation.set(0.9, 0, sx * -0.35); head.add(ant);
+      gm(new THREE.CylinderGeometry(0.022, 0.035, 0.5, 8), gold, 0, 0.25, 0, ant);
+      for (const [y, a, L] of [[0.18, 0.7, 0.18], [0.32, -0.7, 0.16], [0.44, 0.6, 0.12]]) { const tn = gm(new THREE.CylinderGeometry(0.012, 0.02, L, 6), gold, 0, y, 0, ant); tn.rotation.z = a * sx; tn.position.x = Math.sin(a * sx) * L * -0.5; tn.position.y = y + Math.cos(a) * L * 0.5; }
+    }
+    // mâchoire inférieure articulée, dents et crocs
+    const jaw = new THREE.Group(); jaw.position.set(0, -0.12, -0.08); head.add(jaw);
+    gm(new RoundedBoxGeometry(0.3, 0.09, 0.48, 2, 0.04), orange, 0, -0.04, -0.27, jaw);
+    for (let k = 0; k < 5; k++) for (const sx of [-1, 1]) gm(new THREE.ConeGeometry(0.014, 0.05, 5), ivory, sx * 0.11, 0.02, -0.12 - k * 0.08, jaw);
+    for (const sx of [-1, 1]) { gm(new THREE.ConeGeometry(0.022, 0.11, 6), ivory, sx * 0.13, -0.16, -0.58, head).rotation.x = Math.PI; for (let k = 0; k < 5; k++) gm(new THREE.ConeGeometry(0.012, 0.04, 5), ivory, sx * 0.13, -0.15, -0.2 - k * 0.07, head).rotation.x = Math.PI; }
+    gm(new THREE.BoxGeometry(0.34, 0.02, 0.46), gold, 0, -0.14, -0.38, head);
+    // barbe en flammes
+    const beard = [];
+    for (let k = 0; k < 5; k++) { const b2 = gm(new THREE.ConeGeometry(0.04, 0.3, 6), k % 2 ? flameY : flame, (k - 2) * 0.05, -0.3, -0.3 + Math.abs(k - 2) * 0.04, jaw); b2.rotation.x = Math.PI + 0.35; beard.push(b2); }
+    // crinière
+    const mane = [];
+    for (let k = 0; k < 9; k++) { const a = (k - 4) * 0.28; const m2 = gm(new THREE.ConeGeometry(0.06, 0.42, 5), k % 3 === 1 ? flameY : k % 2 ? orange : flame, Math.sin(a) * 0.3, 0.2 + Math.cos(a) * 0.12, 0.3, head); m2.rotation.set(Math.PI / 2 + 0.5, 0, -a * 1.2); m2.scale.z = 0.5; mane.push(m2); }
+    // longues moustaches qui ondulent (chaînes articulées)
+    const whiskers = [];
+    for (const sx of [-1, 1]) {
+      let par = new THREE.Group(); par.position.set(sx * 0.14, -0.02, -0.6); par.rotation.set(0.2, sx * 0.9, 0); head.add(par);
+      const chain = [];
+      for (let k = 0; k < 9; k++) { const sg = new THREE.Group(); sg.position.z = k ? 0.12 : 0; par.add(sg); gm(new THREE.CylinderGeometry(0.014 - k * 0.0012, 0.016 - k * 0.0012, 0.13, 6), k > 6 ? flameY : gold, 0, 0, 0.06, sg).rotation.x = Math.PI / 2; chain.push(sg); par = sg; }
+      whiskers.push([chain, sx]);
+    }
+    // perle enflammée qui flotte devant la gueule
+    const pearl = new THREE.Group(); pearl.position.set(0, 0.45, -2.95); root.add(pearl);
+    gm(new THREE.SphereGeometry(0.13, 20, 14), new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffb060, emissiveIntensity: 0.9, roughness: 0.15, envMap: envCube }), 0, 0, 0, pearl);
+    gm(new THREE.TorusGeometry(0.15, 0.012, 6, 24), gold, 0, 0, 0, pearl);
+    const pf = [];
+    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; const f = gm(new THREE.ConeGeometry(0.04, 0.22, 5), k % 2 ? flameY : flame, Math.cos(a) * 0.14, Math.sin(a) * 0.14, 0, pearl); f.rotation.z = a - Math.PI / 2; pf.push(f); }
+    // --- animation : ondulation du corps, moustaches, gueule, flammes, perle
+    addAnim(t => {
+      for (const [g, z, u] of segs) {
+        const k = Math.min(1, Math.abs(z) / 1.4);
+        g.position.y = 0.24 + Math.sin(t * 3 - z * 1.6) * 0.09 * k;
+        g.position.x = Math.sin(t * 2.2 - z * 1.2) * 0.12 * k * (z > 0 ? 1 : 0.5);
+        g.rotation.y = Math.cos(t * 2.2 - z * 1.2) * 0.12 * k;
+      }
+      const hz = -1.55, hk = 1;
+      head.position.set(Math.sin(t * 2.2 - hz * 1.2) * 0.06 * hk, 0.5 + Math.sin(t * 3 - hz * 1.6) * 0.07, -1.95);
+      head.rotation.y = Math.sin(t * 1.3) * 0.12; head.rotation.x = Math.sin(t * 1.7) * 0.05;
+      jaw.rotation.x = 0.12 + Math.max(0, Math.sin(t * 1.4)) * 0.22;
+      for (const [chain, sx] of whiskers) chain.forEach((sg, k) => { sg.rotation.y = sx * (0.12 + Math.sin(t * 3 + k * 0.6) * 0.18); sg.rotation.x = Math.sin(t * 2.4 + k * 0.5) * 0.15; });
+      mane.forEach((m2, k) => m2.scale.y = 0.85 + 0.25 * Math.abs(Math.sin(t * 8 + k)));
+      beard.forEach((b2, k) => b2.scale.y = 0.8 + 0.3 * Math.abs(Math.sin(t * 9 + k * 1.3)));
+      tailF.forEach((f, k) => f.scale.y = 0.8 + 0.35 * Math.abs(Math.sin(t * 10 + k)));
+      const tz = 3.1; tail.position.set(Math.sin(t * 2.2 - tz * 1.2) * 0.12, 0.24 + Math.sin(t * 3 - tz * 1.6) * 0.09, tz);
+      for (const [L, sx, z] of legs) { L.rotation.x = Math.sin(t * 2 + z) * 0.3; L.position.y = 0.12 + Math.sin(t * 3 - z * 1.6) * 0.07 * Math.min(1, Math.abs(z) / 1.4); }
+      pearl.position.y = 0.45 + Math.sin(t * 2.6) * 0.08; pearl.rotation.z = t * 1.5;
+      pf.forEach((f, k) => f.scale.y = 0.7 + 0.5 * Math.abs(Math.sin(t * 11 + k)));
+    });
+    return;
+  }
   if (type === 'phoenix') {                           // phénix : ailes de feu qui battent, longue queue de flammes
     const wings = [];
     gm(new THREE.SphereGeometry(0.22, 14, 10), glowMat(0xff7a1a, 2), 0, 0.1, 0, glider).scale.set(1, 0.8, 2.2);
@@ -4615,6 +4741,7 @@ function createCharacter(arg) {
   gun.visible = false;
   const glider = new THREE.Group(); glider.position.y = 2.9; root.add(glider);
   buildGliderAcc(cos ? COS[cos.glider].data.type : 'delta', glider, mats);
+  if (glider.userData.surf) glider.position.y = 0;
   glider.visible = false;
   mergeCharacterParts(tracked);
   curAnims = null;
@@ -5264,6 +5391,15 @@ function updateTimers(e, dt) {
 }
 
 // --- animation du robot
+// posture « surf » : debout sur le dos du planeur, de profil, bras écartés pour l'équilibre
+function surfPose(M, t) {
+  M.inner.position.y = 0.5 + Math.sin(t * 3) * 0.03;
+  M.inner.rotation.y = 1.15; M.inner.rotation.x = 0;
+  M.inner.rotation.z = Math.sin(t * 1.6) * 0.05;
+  M.legL.rotation.set(0.35, 0, 0.12); M.legR.rotation.set(-0.35, 0, -0.12);
+  M.armL.rotation.set(0.3, 0, 1.15 + Math.sin(t * 2.1) * 0.12); M.armR.rotation.set(-0.2, 0, -1.05 - Math.sin(t * 2.4) * 0.12);
+  M.head.rotation.y = -1.0;
+}
 function updateModel(e, dt) {
   const M = e.model;
   M.root.position.copy(e.pos);
@@ -5271,7 +5407,7 @@ function updateModel(e, dt) {
   M.glider.visible = e.mode === 'glide' || e.mode === 'launch';
   M.inner.scale.y += ((e.crouch ? 0.72 : 1) - M.inner.scale.y) * (1 - Math.exp(-15 * dt));
   M.inner.rotation.x = e.mode === 'fall' ? -1.2 : 0;
-  M.inner.rotation.y = 0;
+  M.inner.rotation.y = 0; M.inner.rotation.z = 0; M.head.rotation.y = 0;
   M.armL.rotation.z = 0; M.armR.rotation.z = 0;
   const w = e.buildMode ? null : currentWeapon(e);
   const wantKey = w ? w.type + w.rarity : (e.sel === -1 && !e.buildMode ? 'wrench' : null);
@@ -5311,6 +5447,7 @@ function updateModel(e, dt) {
     M.legL.rotation.x = 0.2; M.legR.rotation.x = -0.2;
     return;
   }
+  if ((e.mode === 'glide' || e.mode === 'launch') && M.glider.userData.surf) { surfPose(M, gfxTime.value); return; }
   if (e.mode === 'glide' || e.mode === 'launch' || e.mode === 'zip') {
     M.armL.rotation.set(3.0, 0, 0); M.armR.rotation.set(3.0, 0, 0);
     M.legL.rotation.x = 0.15; M.legR.rotation.x = -0.1;
@@ -7492,6 +7629,7 @@ function updatePreview(dt) {
   }
   const showGlider = (tryOn && tryOn.slot === 'glider') || (lobbyTab === 'locker' && lockerSlot === 'glider');
   prev.robot.glider.visible = showGlider;
+  prev.surf = showGlider && prev.robot.glider.userData.surf;
   const showTool = (tryOn && tryOn.slot === 'tool') || (lobbyTab === 'locker' && lockerSlot === 'tool');
   if (showTool && !prev.robot.toolOn) { prev.robot.toolModel = buildWrenchMesh(look.tool); prev.robot.gun.add(prev.robot.toolModel); prev.robot.toolOn = true; }
   prev.robot.gun.visible = showTool;
@@ -7502,9 +7640,11 @@ function updatePreview(dt) {
   prev.robot.armL.rotation.x = Math.sin(t * 1.3) * 0.08; prev.robot.armR.rotation.x = (showTool ? 0.9 : 0) - Math.sin(t * 1.3) * 0.08;
   for (const sp of prev.robot.spins) sp.rotation.y += dt * (sp.userData.spd || 12);
   for (const f of prev.robot.anims) f(t);
+  if (prev.surf) surfPose(prev.robot, t); else { const R = prev.robot; R.inner.rotation.set(0, 0, 0); R.head.rotation.y = 0; R.legL.rotation.set(0, 0, 0); R.legR.rotation.set(0, 0, 0); R.armL.rotation.z = 0; R.armR.rotation.z = 0; }
   if (prev.robot.toolModel && prev.robot.toolModel.userData.anims) for (const f of prev.robot.toolModel.userData.anims) f(t);
   const fit = Math.max(1, 0.75 / Math.max(0.3, prev.cam.aspect));   // recule si l'aperçu est étroit
-  if (showGlider) { prev.cam.position.set(0, 2.4, 10 * fit); prev.cam.lookAt(0, 1.9, 0); }
+  if (prev.surf) { prev.cam.position.set(0, 2.4, 9.5 * fit); prev.cam.lookAt(0, 0.9, 0); }
+  else if (showGlider) { prev.cam.position.set(0, 2.4, 10 * fit); prev.cam.lookAt(0, 1.9, 0); }
   else { prev.cam.position.set(0, 1.5, 7.8 * fit); prev.cam.lookAt(0, 1.0, 0); }
   prev.r.render(prev.sc, prev.cam);
 }
@@ -7528,6 +7668,7 @@ function thumbFor(item) {
   if (item.slot === 'paint') { rob.root.rotation.y = Math.PI + 0.5; cam.position.set(0, 1.3, 4.6); cam.lookAt(0, 1.0, 0); }
   else if (item.slot === 'visor' || item.slot === 'head') { rob.root.rotation.y = Math.PI + 0.45; cam.position.set(0, 2.0, 1.9); cam.lookAt(0, 1.8, 0); }
   else if (item.slot === 'back') { rob.root.rotation.y = 0.6; cam.position.set(0, 1.4, 3.0); cam.lookAt(0, 1.15, 0); }
+  else if (rob.glider.userData.surf) { rob.glider.visible = true; for (const f of rob.anims) f(0.4); surfPose(rob, 0.4); rob.root.rotation.y = Math.PI * 0.62; cam.position.set(0, 2.2, 7.6); cam.lookAt(0, 0.8, 0); }
   else { rob.glider.visible = true; rob.root.rotation.y = Math.PI + 0.3; cam.position.set(0, 3.4, 6.2); cam.lookAt(0, 2.6, 0); }
   thumbR.r.render(thumbR.sc, cam);
   const url = thumbR.r.domElement.toDataURL('image/png');
