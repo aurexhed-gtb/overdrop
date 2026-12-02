@@ -554,7 +554,7 @@ const DIFFS = {
   normal:    { err: 0.065, react: 0.75, sight: 1.0,  burst: 0.6,  dmgP: 0.7 },
   difficile: { err: 0.035, react: 0.4,  sight: 1.25, burst: 0.8,  dmgP: 0.9 },
 };
-const DEFAULT_SETTINGS = { gfxV: 2, sens: 1, fov: 75, quality: 'auto', layout: 'azerty', invertY: false, showFps: true, volume: 0.5, diff: 'normal' };
+const DEFAULT_SETTINGS = { aimToggle: false, gfxV: 2, sens: 1, fov: 75, quality: 'auto', layout: 'azerty', invertY: false, showFps: true, volume: 0.5, diff: 'normal' };
 let settings = { ...DEFAULT_SETTINGS };
 try { const sv = JSON.parse(localStorage.getItem('overdrop_settings') || '{}'); if (sv.gfxV !== 2) { delete sv.quality; sv.gfxV = 2; } Object.assign(settings, sv); } catch (e) {}
 function saveSettings() { try { localStorage.setItem('overdrop_settings', JSON.stringify(settings)); } catch (e) {} }
@@ -3563,6 +3563,65 @@ for (let i = 0; i < 4; i++) {
   r.rotation.x = -Math.PI / 2; r.visible = false; r.userData = { t: 0, max: 0, R: 0 }; r.renderOrder = 12;
   scene.add(r); FX.rings.push(r);
 }
+// éclats solides (bois, pierre, métal) qui rebondissent au sol
+class ChipPool {
+  constructor(n) {
+    this.n = n; this.i = 0;
+    this.P = new Float32Array(n * 3); this.V = new Float32Array(n * 3); this.L = new Float32Array(n); this.S = new Float32Array(n);
+    this.R = new Float32Array(n * 3); this.W = new Float32Array(n * 3); this.C = []; for (let i = 0; i < n; i++) this.C.push(new THREE.Color());
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.6, 1), new THREE.MeshLambertMaterial(), n);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.setColorAt(0, new THREE.Color()); this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.castShadow = false;
+    scene.add(this.mesh);
+    this._e = new THREE.Euler();
+  }
+  spawn(x, y, z, vx, vy, vz, life, size, hex) {
+    const i = this.i++ % this.n;
+    this.P.set([x, y, z], i * 3); this.V.set([vx, vy, vz], i * 3); this.L[i] = life; this.S[i] = size;
+    this.R.set([Math.random() * 6, Math.random() * 6, Math.random() * 6], i * 3); this.W.set([(Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18], i * 3);
+    this.C[i].setHex(hex).multiplyScalar(0.85 + Math.random() * 0.3);
+  }
+  update(dt) {
+    let k = 0;
+    for (let i = 0; i < this.n; i++) {
+      if (this.L[i] <= 0) continue;
+      this.L[i] -= dt; if (this.L[i] <= 0) continue;
+      const j = i * 3, V = this.V, P = this.P;
+      V[j + 1] -= 22 * dt;
+      P[j] += V[j] * dt; P[j + 1] += V[j + 1] * dt; P[j + 2] += V[j + 2] * dt;
+      const gh = Math.max(groundHeight(P[j], P[j + 2]), CONFIG.WATER);
+      if (P[j + 1] < gh + this.S[i] * 0.3) { P[j + 1] = gh + this.S[i] * 0.3; if (V[j + 1] < 0) V[j + 1] *= -0.3; V[j] *= 0.6; V[j + 2] *= 0.6; this.W[j] *= 0.6; this.W[j + 2] *= 0.6; }
+      for (let a = 0; a < 3; a++) this.R[j + a] += this.W[j + a] * dt;
+      const sc = this.S[i] * Math.min(1, this.L[i] / 0.35);
+      _q.setFromEuler(this._e.set(this.R[j], this.R[j + 1], this.R[j + 2]));
+      this.mesh.setMatrixAt(k, _m.compose(_p.set(P[j], P[j + 1], P[j + 2]), _q, _s.set(sc, sc, sc)));
+      this.mesh.setColorAt(k, this.C[i]);
+      k++;
+    }
+    this.mesh.count = k;
+    if (k) { this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true; }
+  }
+}
+FX.chips = new ChipPool(260);
+FX.wob = [];
+const CHIP_COLS = { bois: [0x8a5a32, 0xb8844e, 0x6b4423], tree: [0x8a5a32, 0xb8844e, 0x4caa3f, 0x5cb83e], pierre: [0x9a9a9a, 0x7a7a7a, 0xb8b4a8], rock: [0x9a9a9a, 0x7a7a7a, 0xb8b4a8], metal: [0x8aa0b8, 0x5a6470, 0xc8d0d8], scrap: [0x8aa0b8, 0x7a5a3a, 0x5a6470] };
+function fxChips(p, kind, n = 8, power = 1) {
+  if (!fxNear(p, 120)) return;
+  const cols = CHIP_COLS[kind] || CHIP_COLS.pierre;
+  for (let i = 0; i < n; i++) {
+    const v = rnd3((2.5 + Math.random() * 4) * power);
+    FX.chips.spawn(p.x, p.y, p.z, v.x, Math.abs(v.y) * 0.8 + 2.5 * power, v.z, 0.9 + Math.random() * 0.8, (0.06 + Math.random() * 0.07) * (power > 1 ? 1.6 : 1), cols[i % cols.length]);
+  }
+  if (kind === 'metal' || kind === 'scrap') for (let i = 0; i < 6; i++) { const v = rnd3(4 + Math.random() * 6); FX.beams.spark(p.x, p.y, p.z, v.x, v.y + 2, v.z, 0.2 + Math.random() * 0.25, 4, 2.4, 0.9, 0.025, 14); }
+  const dc = kind === 'tree' || kind === 'bois' ? [0.62, 0.5, 0.36] : [0.75, 0.73, 0.7];
+  FX.smoke.spawn(p.x, p.y, p.z, 0, 0.8, 0, 0.5, 0.3 * power, 1.2 * power, dc[0], dc[1], dc[2], 0.6, -0.3, 2);
+}
+function fxWobble(o) {
+  if (!o) return;
+  let w = FX.wob.find(x => x.o === o);
+  if (!w) { w = { o, base: o.position.clone(), t: 0 }; FX.wob.push(w); }
+  w.t = 0.22;
+}
 const _fxv = new THREE.Vector3();
 const rnd3 = (s = 1) => { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, q = Math.sqrt(1 - u * u); return _fxv.set(q * Math.cos(a) * s, u * s, q * Math.sin(a) * s); };
 const fxNear = (p, d) => p.distanceToSquared(camera.position) < d * d;
@@ -3632,7 +3691,13 @@ const rocketModel = (() => {
   return g;
 })();
 function updateFX(dt) {
-  FX.smoke.update(dt); FX.glow.update(dt); FX.fire.update(dt); FX.beams.update(dt);
+  FX.smoke.update(dt); FX.glow.update(dt); FX.fire.update(dt); FX.beams.update(dt); FX.chips.update(dt);
+  for (let i = FX.wob.length - 1; i >= 0; i--) {
+    const w = FX.wob[i]; w.t -= dt;
+    if (w.t <= 0) { w.o.position.copy(w.base); FX.wob.splice(i, 1); continue; }
+    const k = w.t / 0.22, a = Math.sin(w.t * 70) * 0.07 * k;
+    w.o.position.set(w.base.x + a, w.base.y, w.base.z + a * 0.6);
+  }
   for (const r of FX.rings) if (r.visible) {
     r.userData.t -= dt;
     if (r.userData.t <= 0) { r.visible = false; continue; }
@@ -3762,6 +3827,38 @@ const COSMETICS = [
   { id: 'g_chauve', slot: 'glider', name: 'Ailes nocturnes', rarity: 3, price: { cr: 900 }, data: { type: 'bat' } },
   { id: 'g_ballon', slot: 'glider', name: 'Mini-ballon', rarity: 3, price: { cr: 1000 }, data: { type: 'balloon' } },
   { id: 'g_or', slot: 'glider', name: 'Planeur doré', rarity: 4, price: { cr: 1500 }, data: { type: 'gold' } },
+  // --- nouveaux planeurs
+  { id: 'g_papillon', slot: 'glider', name: 'Ailes de papillon', rarity: 1, price: { bo: 800 }, data: { type: 'butterfly' } },
+  { id: 'g_tapis', slot: 'glider', name: 'Tapis volant', rarity: 2, price: { cr: 600 }, data: { type: 'carpet' } },
+  { id: 'g_parapluie', slot: 'glider', name: 'Parapluie', rarity: 1, price: { bo: 700 }, data: { type: 'umbrella' } },
+  { id: 'g_papier', slot: 'glider', name: 'Avion en papier', rarity: 1, price: { bo: 750 }, data: { type: 'paperplane' } },
+  { id: 'g_feuille', slot: 'glider', name: 'Feuille géante', rarity: 1, price: { bo: 650 }, data: { type: 'leaf' } },
+  { id: 'g_nuage', slot: 'glider', name: 'Petit nuage', rarity: 2, price: { cr: 550 }, data: { type: 'cloud' } },
+  { id: 'g_surf', slot: 'glider', name: 'Planche de surf', rarity: 2, price: { cr: 650 }, data: { type: 'surf' } },
+  { id: 'g_requin', slot: 'glider', name: 'Requin volant', rarity: 3, price: { cr: 950 }, data: { type: 'shark' } },
+  { id: 'g_helico', slot: 'glider', name: 'Mini-hélico', rarity: 3, price: { cr: 1000 }, data: { type: 'heli' } },
+  { id: 'g_soucoupe', slot: 'glider', name: 'Soucoupe', rarity: 3, price: { cr: 1100 }, data: { type: 'ufo' } },
+  { id: 'g_reacteur', slot: 'glider', name: 'Ailes à réaction', rarity: 3, price: { cr: 1050 }, data: { type: 'jet' } },
+  { id: 'g_dragon', slot: 'glider', name: 'Dragon mécanique', rarity: 4, price: { cr: 1700 }, data: { type: 'dragon' } },
+  { id: 'g_feu', slot: 'glider', name: 'Ailes de feu', rarity: 4, price: { cr: 1600 }, data: { type: 'flame' } },
+  { id: 'g_cristal', slot: 'glider', name: 'Aile de cristal', rarity: 4, price: { cr: 1800 }, data: { type: 'crystalw' } },
+  // --- outils de récolte (la clé à molette)
+  { id: 't_classique', slot: 'tool', name: 'Clé classique', rarity: 0, free: true, data: { type: 'classic' } },
+  { id: 't_anglaise', slot: 'tool', name: 'Clé anglaise géante', rarity: 1, price: { bo: 600 }, data: { type: 'giant' } },
+  { id: 't_croix', slot: 'tool', name: 'Clé en croix', rarity: 1, price: { bo: 650 }, data: { type: 'lug' } },
+  { id: 't_double', slot: 'tool', name: 'Clé double', rarity: 1, price: { bo: 600 }, data: { type: 'double' } },
+  { id: 't_baguette', slot: 'tool', name: 'Clé baguette', rarity: 1, price: { bo: 700 }, data: { type: 'baguette' } },
+  { id: 't_marteau', slot: 'tool', name: 'Marteau-clé', rarity: 2, price: { cr: 450 }, data: { type: 'hammer' } },
+  { id: 't_pied', slot: 'tool', name: 'Pied-de-biche', rarity: 2, price: { cr: 450 }, data: { type: 'crowbar' } },
+  { id: 't_serre', slot: 'tool', name: 'Serre-tube', rarity: 2, price: { cr: 500 }, data: { type: 'pipe' } },
+  { id: 't_sucre', slot: 'tool', name: 'Clé sucre d\'orge', rarity: 2, price: { cr: 500 }, data: { type: 'candy' } },
+  { id: 't_ventouse', slot: 'tool', name: 'Débouchoir', rarity: 2, price: { cr: 400 }, data: { type: 'plunger' } },
+  { id: 't_circuit', slot: 'tool', name: 'Clé circuit', rarity: 3, price: { cr: 800 }, data: { type: 'circuit' } },
+  { id: 't_neon', slot: 'tool', name: 'Clé néon', rarity: 3, price: { cr: 900 }, data: { type: 'neon' } },
+  { id: 't_glace', slot: 'tool', name: 'Clé de glace', rarity: 3, price: { cr: 900 }, data: { type: 'ice' } },
+  { id: 't_or', slot: 'tool', name: 'Clé en or', rarity: 3, price: { cr: 1000 }, data: { type: 'gold' } },
+  { id: 't_lave', slot: 'tool', name: 'Clé de lave', rarity: 4, price: { cr: 1500 }, data: { type: 'lava' } },
+  { id: 't_cristal', slot: 'tool', name: 'Clé de cristal', rarity: 4, price: { cr: 1600 }, data: { type: 'crystal' } },
   // --- EXCLUSIFS « Saison 1 · Protocole » (uniquement via le passe de combat, jamais en boutique)
   { id: 's1_p_protocole', slot: 'paint', name: 'Protocole', rarity: 3, season: 's1', data: { main: 0x2b3a55, dark: 0x141c2c, light: 0xdfe8f5, accent: 0x5ff3ff, glow: 0x5ff3ff, pattern: 'stripes' } },
   { id: 's1_p_rouille', slot: 'paint', name: 'Rouille Noble', rarity: 1, season: 's1', data: { main: 0xa0582a, dark: 0x4a2a14, light: 0xd8b890, accent: 0x6a3a1a, pattern: 'spots' } },
@@ -3784,11 +3881,11 @@ const COSMETICS = [
   { id: 's1_g_omega', slot: 'glider', name: 'Aile Oméga', rarity: 4, season: 's1', data: { type: 'omega' } },
 ];
 const COS = Object.fromEntries(COSMETICS.map(c => [c.id, c]));
-const SLOTS = [['paint', 'Peinture'], ['visor', 'Visière'], ['head', 'Tête'], ['back', 'Dos'], ['glider', 'Planeur']];
-const DEFAULT_EQUIP = { paint: 'p_orange', visor: 'v_cyan', head: 'h_antenne', back: 'b_sac', glider: 'g_delta' };
+const SLOTS = [['paint', 'Peinture'], ['visor', 'Visière'], ['head', 'Tête'], ['back', 'Dos'], ['glider', 'Planeur'], ['tool', 'Outil']];
+const DEFAULT_EQUIP = { paint: 'p_orange', visor: 'v_cyan', head: 'h_antenne', back: 'b_sac', glider: 'g_delta', tool: 't_classique' };
 function randomCosmetics() {
   const pick = slot => { const l = COSMETICS.filter(c => c.slot === slot && !c.season); return l[Math.floor(Math.random() * l.length)].id; };
-  return { paint: pick('paint'), visor: pick('visor'), head: Math.random() < 0.5 ? 'h_antenne' : pick('head'), back: Math.random() < 0.5 ? 'b_sac' : pick('back'), glider: pick('glider') };
+  return { paint: pick('paint'), visor: pick('visor'), head: Math.random() < 0.5 ? 'h_antenne' : pick('head'), back: Math.random() < 0.5 ? 'b_sac' : pick('back'), glider: pick('glider'), tool: Math.random() < 0.5 ? 't_classique' : pick('tool') };
 }
 
 // ---------- profil sauvegardé dans le navigateur
@@ -4021,6 +4118,116 @@ function buildGliderAcc(type, glider, mats) {
     const b = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), main); b.position.y = 0.9; b.castShadow = true; glider.add(b);
     const st = new THREE.Mesh(new THREE.SphereGeometry(1.115, 16, 12, 0, Math.PI * 2, 1.2, 0.5), accent); st.position.y = 0.9; glider.add(st);
     for (const sx of [-0.35, 0.35]) add(0.02, 1.0, 0.02, dark, sx, -0.4, 0);
+  } else {
+    const ds = m => { const c = m.clone(); c.side = THREE.DoubleSide; return c; };
+    const M = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; glider.add(m); return m; };
+    const strutsN = (sx = 0.5, h = 1.2) => { for (const x of [-sx, sx]) add(0.035, h, 0.035, dark, x, -h / 2, 0); };
+    if (type === 'butterfly') {
+      const cols = [0xff7ad0, 0x7ad8ff];
+      for (const sx of [-1, 1]) {
+        const up = M(new THREE.CircleGeometry(1.0, 24), ds(paintMat(cols[0], 'gloss')), sx * 1.0, 0.05, -0.15); up.rotation.x = -Math.PI / 2; up.scale.set(1, 0.75, 1); 
+        const lo = M(new THREE.CircleGeometry(0.7, 20), ds(paintMat(cols[1], 'gloss')), sx * 0.75, 0.04, 0.55); lo.rotation.x = -Math.PI / 2; 
+        const dot = M(new THREE.CircleGeometry(0.28, 16), glowMat(0xffffff, 1.4), sx * 1.15, 0.08, -0.2); dot.rotation.x = -Math.PI / 2;
+      }
+      add(0.14, 0.14, 1.3, paintMat(0x2a1a3a), 0, 0.06, 0.1);
+      for (const sx of [-1, 1]) { const an = add(0.025, 0.025, 0.55, dark, sx * 0.12, 0.2, -0.85); an.rotation.y = sx * 0.3; an.rotation.x = 0.4; }
+      strutsN();
+    } else if (type === 'carpet') {
+      add(2.6, 0.05, 1.5, paintMat(0xb8323a, 'matte'), 0, 0, 0);
+      add(2.3, 0.06, 1.2, paintMat(0xf2c230, 'matte'), 0, 0.005, 0);
+      add(1.8, 0.07, 0.8, paintMat(0x2a4a9a, 'matte'), 0, 0.01, 0);
+      for (const sx of [-1, 1]) for (let k = -2; k <= 2; k++) add(0.06, 0.2, 0.06, paintMat(0xf2c230), sx * 1.33, -0.1, k * 0.3);
+      strutsN();
+    } else if (type === 'umbrella') {
+      const dome = M(new THREE.SphereGeometry(1.5, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), ds(paintMat(0xe04848, 'gloss')), 0, -0.9, 0);
+      const st = M(new THREE.SphereGeometry(1.505, 16, 8, 0, Math.PI * 2 / 8, 0, Math.PI * 0.42), ds(paintMat(0xffffff, 'gloss')), 0, -0.9, 0);
+      const st2 = st.clone(); st2.rotation.y = Math.PI / 2; glider.add(st2); const st3 = st.clone(); st3.rotation.y = Math.PI; glider.add(st3); const st4 = st.clone(); st4.rotation.y = Math.PI * 1.5; glider.add(st4);
+      add(0.05, 1.6, 0.05, dark, 0, -0.2, 0);
+      const h = M(new THREE.TorusGeometry(0.12, 0.03, 8, 16, Math.PI), paintMat(0x6b4423), 0.12, -1.0, 0); h.rotation.z = Math.PI;
+    } else if (type === 'paperplane') {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.1, -1.6, -1.6, 0.15, 1.0, 0, -0.05, 1.0, 0, 0.1, -1.6, 0, -0.05, 1.0, 1.6, 0.15, 1.0, 0, 0.1, -1.6, 0, -0.05, 1.0, 0, -0.45, 0.9], 3));
+      g.computeVertexNormals();
+      const pm = ds(paintMat(0xf6f4ee, 'matte'));
+      M(g, pm, 0, 0, 0);
+      add(0.9, 0.012, 0.012, paintMat(0x5a8ad8), -0.6, 0.13, 0.5); add(0.9, 0.012, 0.012, paintMat(0x5a8ad8), 0.6, 0.13, 0.5);
+      strutsN(0.3, 1.0);
+    } else if (type === 'leaf') {
+      const lf = M(new THREE.SphereGeometry(1, 20, 10), paintMat(0x5cb83e, 'gloss'), 0, 0, 0); lf.scale.set(1.9, 0.08, 0.9);
+      add(3.6, 0.05, 0.05, paintMat(0x3a7a28), 0, 0.06, 0);
+      for (let k = -3; k <= 3; k++) { if (!k) continue; const v = add(0.9, 0.04, 0.035, paintMat(0x3a7a28), k * 0.45, 0.06, 0); v.rotation.y = Math.sign(k) * 0.6; }
+      add(0.06, 0.06, 0.5, paintMat(0x6b4423), 1.95, 0.05, 0);
+      strutsN();
+    } else if (type === 'cloud') {
+      const w = paintMat(0xffffff, 'matte');
+      for (const [x, y, z, r] of [[0, 0.2, 0, 0.75], [-0.85, 0.05, 0.1, 0.6], [0.85, 0.05, -0.05, 0.62], [-1.5, -0.05, 0, 0.42], [1.5, -0.05, 0.05, 0.45], [0.3, 0.45, 0.2, 0.5]]) M(new THREE.IcosahedronGeometry(r, 2), w, x, y, z);
+      for (let k = 0; k < 4; k++) add(0.03, 0.25, 0.03, glowMat(0x9fd8ff, 1.5), -0.9 + k * 0.6, -0.65, 0.2);
+      strutsN(0.4, 0.8);
+    } else if (type === 'surf') {
+      const b = M(new THREE.SphereGeometry(1, 24, 12), paintMat(0x3fd0e0, 'gloss'), 0, 0, 0); b.scale.set(0.55, 0.07, 1.9);
+      const st = M(new THREE.SphereGeometry(1, 24, 12), paintMat(0xff7a3a, 'gloss'), 0, 0.012, 0); st.scale.set(0.12, 0.065, 1.85);
+      const fin = add(0.04, 0.25, 0.3, paintMat(0x1c1f26), 0, -0.14, 1.5);
+      for (const sx of [-0.3, 0.3]) add(0.035, 1.1, 0.035, dark, sx, -0.55, -0.2);
+    } else if (type === 'shark') {
+      const gm = paintMat(0x7a8a9a, 'gloss'), wm = paintMat(0xf2f2f2, 'gloss');
+      const body = M(new THREE.SphereGeometry(1, 20, 12), gm, 0, 0.15, 0); body.scale.set(0.45, 0.35, 1.7);
+      const belly = M(new THREE.SphereGeometry(1, 20, 12), wm, 0, 0.05, -0.05); belly.scale.set(0.4, 0.25, 1.55);
+      const dorsal = M(new THREE.ConeGeometry(0.25, 0.6, 4), gm, 0, 0.6, 0.2); dorsal.rotation.x = 0.4;
+      for (const sx of [-1, 1]) { const f = add(1.4, 0.05, 0.5, gm, sx * 0.9, 0.05, 0); f.rotation.z = sx * -0.15; f.rotation.y = sx * 0.25; }
+      const tail = add(0.05, 0.8, 0.35, gm, 0, 0.25, 1.75); tail.rotation.x = -0.3;
+      for (const sx of [-1, 1]) M(new THREE.SphereGeometry(0.06, 8, 6), paintMat(0x111111, 'gloss'), sx * 0.3, 0.25, -1.3);
+      for (let k = 0; k < 5; k++) add(0.05, 0.08, 0.02, wm, -0.2 + k * 0.1, 0.0, -1.55);
+      strutsN(0.3, 1.0);
+    } else if (type === 'heli') {
+      add(0.55, 0.35, 0.8, paintMat(0xffd23f, 'gloss'), 0, 0.15, 0);
+      add(0.45, 0.2, 0.05, glowMat(0x7fd8ff, 1.3), 0, 0.2, -0.41);
+      add(0.08, 0.08, 1.1, paintMat(0xffd23f), 0, 0.2, 0.9);
+      add(0.05, 0.3, 0.25, dark, 0, 0.3, 1.4);
+      add(0.06, 0.25, 0.06, dark, 0, 0.42, 0);
+      const rot = new THREE.Group(); rot.position.set(0, 0.56, 0); glider.add(rot);
+      for (const a of [0, Math.PI / 2]) { const bl = new THREE.Mesh(boxGeo(3.4, 0.03, 0.16), paintMat(0x2b2f36)); bl.rotation.y = a; rot.add(bl); }
+      rot.userData.spd = 18; glider.userData.spins = [rot];
+      strutsN(0.25, 0.9);
+    } else if (type === 'ufo') {
+      const disc = M(new THREE.SphereGeometry(1, 28, 12), paintMat(0xb8c0cc, 'metal'), 0, 0.1, 0); disc.scale.set(1.5, 0.28, 1.5);
+      const dome = M(new THREE.SphereGeometry(0.55, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8fe8ff, transparent: true, opacity: 0.55, roughness: 0.1 }), 0, 0.3, 0);
+      for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; M(new THREE.SphereGeometry(0.07, 8, 6), glowMat(k % 2 ? 0x7aff7a : 0xff7af0, 2.2), Math.cos(a) * 1.3, 0.08, Math.sin(a) * 1.3); }
+      const beam = M(new THREE.CylinderGeometry(0.3, 0.9, 1.4, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0x9fff9f, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }), 0, -0.7, 0);
+      beam.castShadow = false;
+    } else if (type === 'jet') {
+      const wm = paintMat(0x3a4250, 'metal');
+      for (const sx of [-1, 1]) {
+        const w = add(1.6, 0.06, 0.8, wm, sx * 0.95, 0, 0.1); w.rotation.y = sx * -0.35;
+        const eng = M(new THREE.CylinderGeometry(0.16, 0.13, 0.7, 14), paintMat(0x1c1f26, 'metal'), sx * 0.9, -0.12, 0.35); eng.rotation.x = Math.PI / 2;
+        const fl = M(new THREE.ConeGeometry(0.12, 0.6, 12), glowMat(0x7fd8ff, 2.6), sx * 0.9, -0.12, 0.95); fl.rotation.x = Math.PI / 2;
+        add(0.4, 0.04, 0.12, paintMat(0xff6a1a), sx * 1.6, 0.03, -0.1);
+      }
+      add(0.35, 0.18, 1.0, wm, 0, 0.05, 0);
+      strutsN(0.3, 1.0);
+    } else if (type === 'dragon' || type === 'flame' || type === 'crystalw') {
+      const memb = type === 'dragon' ? paintMat(0x6a2a2a, 'gloss') : type === 'flame' ? glowMat(0xff7a1a, 1.6) : new THREE.MeshStandardMaterial({ color: 0xb48cff, transparent: true, opacity: 0.8, roughness: 0.1, metalness: 0.2, envMap: envCube });
+      const bone = type === 'dragon' ? paintMat(0x2b2f36, 'metal') : type === 'flame' ? glowMat(0xffd23f, 2.2) : glowMat(0xd8c0ff, 2.0);
+      for (const sx of [-1, 1]) {
+        for (let k = 0; k < 4; k++) {
+          const L = 1.9 - k * 0.3, a = (0.15 + k * 0.32) * sx;
+          const fing = add(L, 0.05, 0.06, bone, sx * (0.25 + Math.cos(a) * L / 2), 0.05 + k * 0.02, -0.4 + k * 0.32 + Math.abs(Math.sin(a)) * 0.2);
+          fing.rotation.y = -a;
+        }
+        const g = new THREE.BufferGeometry();
+        const pts = [0.25, 0.05, -0.45, 2.1, 0.08, -0.1, 1.85, 0.06, 0.4, 0.25, 0.05, -0.45, 1.85, 0.06, 0.4, 1.3, 0.05, 0.85, 0.25, 0.05, -0.45, 1.3, 0.05, 0.85, 0.3, 0.04, 0.6];
+        for (let i = 0; i < pts.length; i += 3) pts[i] *= sx;
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.computeVertexNormals();
+        M(g, ds(memb), 0, 0, 0);
+        if (type === 'crystalw') for (let k = 0; k < 3; k++) { const c = M(new THREE.OctahedronGeometry(0.18), glowMat(0xe0c8ff, 2.2), sx * (0.8 + k * 0.45), 0.15, 0.1 + k * 0.1); c.scale.y = 1.8; }
+      }
+      if (type === 'dragon') {
+        add(0.3, 0.25, 1.1, paintMat(0x6a2a2a, 'gloss'), 0, 0.12, 0);
+        const head = add(0.3, 0.22, 0.45, paintMat(0x6a2a2a, 'gloss'), 0, 0.2, -0.75);
+        for (const sx of [-1, 1]) { M(new THREE.SphereGeometry(0.04, 8, 6), glowMat(0xffd23f, 3), sx * 0.1, 0.27, -0.98); const h = M(new THREE.ConeGeometry(0.04, 0.25, 6), bone, sx * 0.1, 0.38, -0.6); h.rotation.x = 0.6; }
+        for (let k = 0; k < 4; k++) add(0.18 - k * 0.03, 0.15 - k * 0.025, 0.3, paintMat(0x6a2a2a), 0, 0.12, 0.65 + k * 0.28);
+      }
+      strutsN(0.35, 1.1);
+    }
   }
 }
 // robot complet : couleur seule (ancien appel) ou jeu de cosmétiques
@@ -4294,14 +4501,84 @@ function itemName(it) {
 }
 const weaponValue = it => WEAPONS[it.type].score * RARITY[it.rarity].mul;
 
-function buildWrenchMesh() {          // clé à molette (outil de récolte)
+// outils de récolte : une forme par cosmétique (manche le long de z, poignée à l'origine, tête vers -z)
+function buildWrenchMesh(toolId) {
+  const type = (COS[toolId] && COS[toolId].data.type) || 'classic';
   const g = new THREE.Group();
-  const add = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(boxGeo(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
-  add(0.05, 0.05, 0.55, WMAT.steel, 0, 0.03, -0.2);
-  add(0.06, 0.07, 0.18, WMAT.red, 0, 0.03, 0.04);
-  add(0.06, 0.16, 0.06, WMAT.steel, 0, 0.08, -0.5);
-  add(0.06, 0.06, 0.1, WMAT.steel, 0, 0.14, -0.43);
-  add(0.06, 0.06, 0.1, WMAT.steel, 0, 0.0, -0.43);
+  const B = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(rboxGeo(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
+  const Cz = (r0, r1, len, mat, x, y, z, seg = 12) => { const m = new THREE.Mesh(rcylGeo(r0, r1, len, seg), mat); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); g.add(m); return m; };
+  const steel = paintMat(0x9aa3ad, 'metal'), dark = paintMat(0x2b2f36, 'matte');
+  const jaws = (mat, z, open = 0.08, s = 1, dir = -1) => {   // tête de clé ouverte en U, accrochée au bout du manche (z)
+    const t = 0.06 * s, L = 0.13 * s, y0 = 0.03;
+    B(0.07 * s, open + 2 * t, 0.07 * s, mat, 0, y0, z + dir * 0.025 * s);
+    for (const sy of [-1, 1]) B(0.07 * s, t, L, mat, 0, y0 + sy * (open / 2 + t / 2), z + dir * (0.05 * s + L / 2));
+  };
+  if (type === 'classic' || type === 'gold' || type === 'neon' || type === 'ice' || type === 'lava' || type === 'circuit') {
+    const P = {
+      classic: [steel, paintMat(0xc23b2b, 'gloss')], gold: [paintMat(0xf2c230, 'metal'), paintMat(0x1c1f24, 'gloss')],
+      neon: [paintMat(0x1c1f26, 'gloss'), glowMat(0x5ff3ff, 2.4)], ice: [new THREE.MeshStandardMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.85, roughness: 0.05, metalness: 0.1, envMap: envCube }), paintMat(0xe8f8ff, 'gloss')],
+      lava: [paintMat(0x2a1a14, 'matte'), glowMat(0xff6a1a, 2.6)], circuit: [paintMat(0x1f7a3a, 'gloss'), paintMat(0xf2c230, 'metal')],
+    }[type];
+    B(0.05, 0.05, 0.55, P[0], 0, 0.03, -0.2);
+    B(0.065, 0.075, 0.2, P[1], 0, 0.03, 0.04);
+    jaws(P[0], -0.47);
+    if (type === 'neon') { B(0.055, 0.012, 0.5, glowMat(0x5ff3ff, 2.4), 0, 0.06, -0.2); B(0.075, 0.07, 0.03, glowMat(0xff4fd8, 2.4), 0, 0.03, -0.08); }
+    if (type === 'lava') for (let k = 0; k < 4; k++) B(0.056, 0.01, 0.06, glowMat(0xff8a2a, 2.6), 0, 0.02 + (k % 2) * 0.02, -0.12 - k * 0.09);
+    if (type === 'circuit') { for (let k = 0; k < 4; k++) B(0.056, 0.008, 0.08, paintMat(0xf2c230, 'metal'), 0, 0.056, -0.1 - k * 0.1); for (let k = 0; k < 3; k++) B(0.02, 0.02, 0.02, glowMat(k % 2 ? 0xff3b3b : 0x4fff7a, 2.4), 0.03, 0.04, -0.15 - k * 0.12); }
+    if (type === 'ice') for (let k = 0; k < 3; k++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.1, 5), P[0]); c.position.set(0, -0.02, -0.15 - k * 0.1); c.rotation.x = Math.PI; g.add(c); }
+    if (type === 'gold') B(0.07, 0.03, 0.03, glowMat(0xfff0b0, 1.8), 0, 0.03, -0.06);
+  } else if (type === 'giant') {                 // grande clé anglaise réglable
+    B(0.07, 0.06, 0.6, paintMat(0x8a939d, 'metal'), 0, 0.03, -0.22);
+    B(0.08, 0.09, 0.22, paintMat(0x2f6bff, 'gloss'), 0, 0.03, 0.05);
+    B(0.09, 0.1, 0.16, paintMat(0x8a939d, 'metal'), 0, 0.03, -0.55);
+    B(0.09, 0.08, 0.16, paintMat(0x8a939d, 'metal'), 0, 0.15, -0.6);
+    Cz(0.035, 0.035, 0.08, dark, 0, -0.04, -0.5, 10);
+  } else if (type === 'lug') {                   // clé en croix
+    Cz(0.025, 0.025, 0.7, steel, 0, 0.03, -0.2);
+    const cr = new THREE.Mesh(rcylGeo(0.025, 0.025, 0.55, 10), steel); cr.position.set(0, 0.03, -0.42); g.add(cr);
+    for (const [y, z] of [[0.31, -0.42], [-0.25, -0.42], [0.03, -0.56]]) { const h = new THREE.Mesh(rcylGeo(0.042, 0.042, 0.09, 6), dark); h.position.set(0, y, z); if (z > -0.5) h.rotation.z = 0; else h.rotation.x = Math.PI / 2; g.add(h); }
+    B(0.07, 0.07, 0.18, paintMat(0xffa21a, 'gloss'), 0, 0.03, 0.08);
+  } else if (type === 'double') {
+    B(0.05, 0.05, 0.62, steel, 0, 0.03, -0.18);
+    B(0.07, 0.08, 0.18, paintMat(0xff7a1a, 'gloss'), 0, 0.03, -0.18);
+    jaws(steel, -0.49); jaws(steel, 0.13, 0.07, 0.9, 1);
+  } else if (type === 'baguette') {              // la clé la plus française du jeu
+    const pain = paintMat(0xd9a24a, 'matte'), mie = paintMat(0xf0d090, 'matte');
+    const br = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.62, 6, 12), pain); br.rotation.x = Math.PI / 2; br.position.set(0, 0.03, -0.2); g.add(br);
+    for (let k = 0; k < 4; k++) { const c = B(0.04, 0.012, 0.07, mie, 0, 0.078, -0.42 + k * 0.13); c.rotation.y = 0.5; }
+    jaws(steel, -0.56, 0.08, 0.95);
+  } else if (type === 'hammer') {
+    B(0.05, 0.05, 0.6, paintMat(0x7a4e2c, 'matte'), 0, 0.03, -0.2);
+    B(0.065, 0.07, 0.16, dark, 0, 0.03, 0.04);
+    B(0.1, 0.24, 0.1, paintMat(0x8a939d, 'metal'), 0, 0.06, -0.5);
+    B(0.12, 0.1, 0.12, paintMat(0x6a737d, 'metal'), 0, 0.2, -0.5);
+    const cl = B(0.06, 0.12, 0.05, paintMat(0x8a939d, 'metal'), 0, -0.1, -0.53); cl.rotation.x = -0.5;
+  } else if (type === 'crowbar') {
+    const red = paintMat(0xc8302a, 'gloss');
+    B(0.045, 0.045, 0.66, red, 0, 0.03, -0.2);
+    const hk = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.024, 8, 14, Math.PI * 1.1), red); hk.position.set(0, 0.11, -0.53); hk.rotation.y = Math.PI / 2; g.add(hk);
+    B(0.06, 0.02, 0.08, paintMat(0x2b2f36), 0, 0.02, 0.16);
+  } else if (type === 'pipe') {                  // serre-tube
+    const red = paintMat(0xd23a2a, 'gloss');
+    B(0.06, 0.07, 0.56, red, 0, 0.03, -0.18);
+    B(0.08, 0.16, 0.08, paintMat(0x8a939d, 'metal'), 0, 0.1, -0.48);
+    B(0.08, 0.06, 0.14, paintMat(0x8a939d, 'metal'), 0, 0.19, -0.52);
+    Cz(0.05, 0.05, 0.08, dark, 0, 0.0, -0.44, 12);
+    for (let k = 0; k < 4; k++) B(0.08, 0.015, 0.015, dark, 0, 0.155, -0.47 - k * 0.025);
+  } else if (type === 'candy') {
+    for (let k = 0; k < 9; k++) B(0.06, 0.06, 0.07, paintMat(k % 2 ? 0xffffff : 0xe03030, 'gloss'), 0, 0.03, 0.1 - k * 0.07);
+    const hk = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.032, 8, 16, Math.PI), paintMat(0xe03030, 'gloss')); hk.position.set(0, 0.13, -0.53); hk.rotation.y = Math.PI / 2; g.add(hk);
+  } else if (type === 'plunger') {               // débouchoir
+    Cz(0.025, 0.025, 0.6, paintMat(0x9a6a3a, 'matte'), 0, 0.03, -0.18);
+    const cup = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), paintMat(0xd23a2a, 'gloss'));
+    cup.material = cup.material.clone(); cup.material.side = THREE.DoubleSide; cup.rotation.x = -Math.PI / 2; cup.position.set(0, 0.03, -0.5); g.add(cup);
+  } else if (type === 'crystal') {
+    B(0.05, 0.05, 0.5, paintMat(0x2a1a4a, 'gloss'), 0, 0.03, -0.15);
+    B(0.065, 0.075, 0.18, paintMat(0x6a3aa8, 'gloss'), 0, 0.03, 0.06);
+    const cm = new THREE.MeshStandardMaterial({ color: 0xc08cff, emissive: 0x7a3aff, emissiveIntensity: 1.6, roughness: 0.1, metalness: 0.2 });
+    for (const [y, z, sc, r] of [[0.1, -0.48, 1, 0.3], [-0.04, -0.46, 0.8, -0.4], [0.03, -0.56, 1.1, 0]]) { const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), cm); c.position.set(0, y, z); c.scale.set(1, 1.9 * sc, 1); c.rotation.x = r; g.add(c); }
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   g.scale.setScalar(1.3);
   return g;
 }
@@ -4441,7 +4718,7 @@ function itemIcon(kind, type, rarity = 0) {
   }
   let obj;
   if (kind === 'weapon') { obj = buildWeaponMesh(type, rarity); obj.rotation.set(0, -Math.PI / 2, 0); const piv = new THREE.Group(); piv.add(obj); piv.rotation.z = 0.42; piv.rotation.x = 0.25; obj = piv; }
-  else if (kind === 'wrench') { obj = buildWrenchMesh(); obj.rotation.set(0, -Math.PI / 2, 0); const piv = new THREE.Group(); piv.add(obj); piv.rotation.z = 0.75; obj = piv; }
+  else if (kind === 'wrench') { obj = buildWrenchMesh(type); obj.rotation.set(0, -Math.PI / 2, 0); const piv = new THREE.Group(); piv.add(obj); piv.rotation.z = 0.75; obj = piv; }
   else { obj = buildHealMesh(type); obj.rotation.set(0.35, 0.6, 0); }
   iconR.sc.add(obj);
   obj.updateMatrixWorld(true);
@@ -4580,13 +4857,15 @@ function moveAir(e, wx, wz, dive, dt) {
     return;
   }
   const gh = groundHeight(e.pos.x, e.pos.z);
-  if (e.mode === 'fall' && e.pos.y - Math.max(gh, CONFIG.WATER) < 75) e.mode = 'glide';
-  const hs = e.mode === 'fall' ? 18 : 13;
-  const vyT = e.mode === 'fall' ? (dive ? -52 : -32) : -7;
-  const a = 1 - Math.exp(-2.5 * dt);
+  // chute libre plus lente et bien plus de portée ; le planeur s'ouvre seul à 100 m du sol (ou avant, avec Espace)
+  if (e.mode === 'fall' && e.pos.y - Math.max(gh, CONFIG.WATER) < 100) e.mode = 'glide';
+  const glide = e.mode === 'glide';
+  const hs = glide ? (dive ? 22 : 17) : (dive ? 30 : 26);
+  const vyT = glide ? (dive ? -11 : -5.2) : (dive ? -42 : -19);
+  const a = 1 - Math.exp(-(glide ? 2.2 : 3) * dt);
   v.x += (wx * hs - v.x) * a;
   v.z += (wz * hs - v.z) * a;
-  v.y += (vyT - v.y) * (1 - Math.exp(-3 * dt));
+  v.y += (vyT - v.y) * (1 - Math.exp(-2.5 * dt));
   stepPhysics(e, dt);
   if (e.onGround || e.swimming) { e.mode = 'ground'; v.y = 0; if (!e.landedOnce) { e.landedOnce = true; e.landedAt = gameTime; if (e.ai) { e.bois = 40; e.pierre = 20; } } }
 }
@@ -4635,6 +4914,7 @@ function startHeal(e) {
   return true;
 }
 function updateTimers(e, dt) {
+  if (e.swingPend && gameTime >= e.swingPend.at) { const P = e.swingPend; e.swingPend = null; if (e.alive) wrenchHit(e, P); }
   if (e.reloadT > 0) {
     if (currentWeapon(e) !== e.reloadItem) e.reloadT = 0;
     else if ((e.reloadT -= dt) <= 0) {
@@ -4664,6 +4944,7 @@ function updateModel(e, dt) {
   M.glider.visible = e.mode === 'glide' || e.mode === 'launch';
   M.inner.scale.y += ((e.crouch ? 0.72 : 1) - M.inner.scale.y) * (1 - Math.exp(-15 * dt));
   M.inner.rotation.x = e.mode === 'fall' ? -1.2 : 0;
+  M.inner.rotation.y = 0;
   M.armL.rotation.z = 0; M.armR.rotation.z = 0;
   const w = e.buildMode ? null : currentWeapon(e);
   const wantKey = w ? w.type + w.rarity : (e.sel === -1 && !e.buildMode ? 'wrench' : null);
@@ -4671,7 +4952,7 @@ function updateModel(e, dt) {
     M.gunType = wantKey;
     if (wantKey === 'wrench') {
       if (M.gunModel) { M.gun.remove(M.gunModel); }
-      M.gunModel = buildWrenchMesh(); M.gun.add(M.gunModel); M.gun.visible = true;
+      M.gunModel = buildWrenchMesh(e.look && e.look.tool); M.gun.add(M.gunModel); M.gun.visible = true;
     } else {
     M.gun.visible = !!w;
     if (M.gunModel) { M.gun.remove(M.gunModel); M.gunModel = null; }
@@ -4717,7 +4998,15 @@ function updateModel(e, dt) {
   } else if (e.healT > 0) {
     M.armR.rotation.x = 1.0; M.armL.rotation.x = 1.0;
   }
-  if (wantKey === 'wrench') { M.armR.rotation.x = 1.0 + (e.swingT > 0 ? Math.sin((0.3 - e.swingT) / 0.3 * Math.PI) * 1.4 : 0); }
+  if (wantKey === 'wrench') {     // élan au-dessus de l'épaule, frappe vers l'avant, retour
+    const u = e.swingT > 0 ? 1 - e.swingT / SWING_T : 1;
+    let ax, tw, ln, az;
+    if (u < 0.32) { const k = smoothstep(0, 0.32, u); ax = 1.0 + 1.9 * k; tw = 0.38 * k; ln = -0.08 * k; az = -0.3 * k; }
+    else if (u < 0.5) { const k = smoothstep(0.32, 0.5, u); ax = 2.9 - 2.55 * k; tw = 0.38 - 0.66 * k; ln = -0.08 + 0.32 * k; az = -0.3 + 0.3 * k; }
+    else { const k = smoothstep(0.5, 1, u); ax = 0.35 + 0.65 * k; tw = -0.28 * (1 - k); ln = 0.24 * (1 - k); az = 0; }
+    M.armR.rotation.x = ax; M.armR.rotation.z = az; M.inner.rotation.y = tw; M.inner.rotation.x += ln;
+    if (e.swingT > 0) M.armL.rotation.x = 0.5 + ln;
+  }
   M.head.rotation.x = e.aimPitch * 0.5;
 }
 
@@ -5318,6 +5607,7 @@ function damageStructure(st, dmg, fromNet) {
     removeCollider(st.box);
     scene.remove(st.mesh);
     addPuff(st.mesh.position, 0x9fb3c8, 2.2, 0.45);
+    fxChips(st.mesh.position, st.mat || 'bois', 22, 1.6);
     playSound('boom', volumeAt(st.mesh.position) * 0.4);
     if (!isClient()) supportDirty = true;
     if (isHost()) netBroadcast({ t: 'st-', k: st.key });
@@ -5359,23 +5649,29 @@ function botBuildWall(b, attacker) {
   placeStructure(buildSpec(b, 'wall', yaw, 0), b);
 }
 // clé à molette : récolte de ferraille et coups au corps à corps
+const SWING_T = 0.42;
 function swingWrench(e, ox, oy, oz, dx, dy, dz) {
   if (gameTime < e.nextSwing) return;
-  e.nextSwing = gameTime + 0.45; e.swingT = 0.3;
+  e.nextSwing = gameTime + 0.5; e.swingT = SWING_T;
+  e.swingPend = { at: gameTime + 0.16, ox, oy, oz, dx, dy, dz };   // le coup part quand la clé s'abat
+}
+function wrenchHit(e, P) {
+  const { ox, oy, oz, dx, dy, dz } = P;
   const reach = 3.4;
   const wd = raycastWorld(ox, oy, oz, dx, dy, dz, reach);
   const box = rayHitBox;
   const hit = rayHitEntities(ox, oy, oz, dx, dy, dz, wd, e);
-  if (hit) { applyDamage(hit.ent, 20, e, 'Clé à molette', hit.head); return; }
+  const shake = () => { if (e === player) FX.shake = Math.max(FX.shake, 0.07); };
+  if (hit) { applyDamage(hit.ent, 20, e, 'Clé à molette', hit.head); fxImpact(_v.set(ox + dx * hit.t, oy + dy * hit.t, oz + dz * hit.t), 'bot'); shake(); return; }
   if (wd >= reach || !box) return;      // le sol ne donne rien
   const end = _v.set(ox + dx * wd, oy + dy * wd, oz + dz * wd);
-  if (box.struct) { damageStructure(box.struct, 50); addPuff(end, 0x9fb3c8, 0.4, 0.25); return; }
+  if (box.struct) { const st = box.struct; fxChips(end, st.mat || 'bois', 9); fxWobble(st.mesh); shake(); damageStructure(st, 50); if (e === player) playSound('hit', 0.4); return; }
+  fxChips(end, box.kind === 'tree' || box.kind === 'scrap' || box.kind === 'rock' ? box.kind : 'pierre', 9); shake();
   // arbre → bois · rocher (et murs des bâtiments) → pierre · carcasses de la casse → métal
   const kind = box.kind === 'tree' ? 'bois' : box.kind === 'scrap' ? 'metal' : 'pierre';
   const gain = box.kind === 'tree' ? 12 : box.kind === 'rock' ? 15 : box.kind === 'scrap' ? 14 : 6;
   e[kind] = Math.min(MATS_MAX, e[kind] + gain);
   if (e === player) mstats.mats += gain;
-  addPuff(end, box.kind === 'tree' ? 0x7a5532 : 0x9a9a9a, 0.4, 0.3);
   if (e === player) { playSound('hit', 0.4); showFloatText(end, `+${gain} ${MATS[kind].name.toLowerCase()}`, MATS[kind].icon); }
 }
 
@@ -5498,12 +5794,12 @@ function setupShip() {
 function shipProgress() { return Math.min(1, ship.t / ship.dur); }
 function jumpFromShip(e) {
   if (e.mode !== 'ship') return;
-  e.mode = 'fall';
+  e.mode = 'fall'; e.jumpedAt = gameTime; e.jumpWas = true;
   e.pos.copy(ship.pos).add(_v.set((Math.random() - 0.5) * 4, -6, (Math.random() - 0.5) * 4));
   e.vel.set(ship.dir.x * 12, -5, ship.dir.z * 12);
   e.model.root.visible = true;
   e.yaw = Math.atan2(-ship.dir.x, -ship.dir.z);
-  if (e === player) { $('shipHint').classList.add('hidden'); camPitch = -0.6; }
+  if (e === player) { $('shipHint').classList.add('hidden'); camPitch = -0.6; flashCenter('Espace : ouvrir le planeur · avance en regardant vers le bas pour piquer'); }
 }
 function updateShip(dt) {
   if (!ship.mesh || !ship.mesh.visible) return;
@@ -6061,7 +6357,9 @@ function updateBot(b, dt) {
    ===================================================================== */
 let camYaw = 0, camPitch = -0.12, camDist = 4.4;
 const keys = {};
-let mouseDown = false, clickQueued = false, aimHeld = false;
+let clickQueued = false, aimToggled = false;
+const fireHeld = () => held('fire');
+const aimOn = () => settings.aimToggle ? aimToggled : held('aim');
 let spectateTarget = null, spectating = false;
 
 function updatePlayer(dt) {
@@ -6075,11 +6373,14 @@ function updatePlayer(dt) {
   e.aimYaw = camYaw; e.aimPitch = camPitch;
   if (e.mode === 'ship') { e.pos.copy(ship.pos); return; }
   if (e.mode === 'fall' || e.mode === 'glide' || e.mode === 'launch') {
+    const jp = held('jump');
+    if (e.mode === 'fall' && jp && !e.jumpWas && gameTime - (e.jumpedAt || 0) > 0.5 && e.pos.y - Math.max(groundHeight(e.pos.x, e.pos.z), CONFIG.WATER) > 12) { e.mode = 'glide'; flashCenter('Planeur ouvert'); }
+    e.jumpWas = jp;
     moveAir(e, wx, wz, fwdIn > 0 && camPitch < -0.35, dt);
     if (len > 0) e.yaw = lerpAngle(e.yaw, Math.atan2(-wx, -wz), 1 - Math.exp(-6 * dt));
     return;
   }
-  e.aiming = aimHeld && !!currentWeapon(e);
+  e.aiming = aimOn() && !!currentWeapon(e);
   if (e.mode === 'zip') {
     e.crouch = false; e.h = CONFIG.PLAYER_H; e.sprint = false; e.moving = true;
     updateZip(e, dt);
@@ -6101,7 +6402,7 @@ function updatePlayer(dt) {
   const it = e.buildMode ? null : e.inv[e.sel];
   if (it && it.kind === 'weapon') {
     const d = WEAPONS[it.type];
-    if ((d.auto && mouseDown) || clickQueued) {
+    if ((d.auto && fireHeld()) || clickQueued) {
       if (it.mag <= 0 && e.reloadT <= 0) { if (e.ammo[d.ammo] > 0) startReload(e); else if (clickQueued) flashCenter(`Plus de ${AMMO[d.ammo].toLowerCase()}`); }
       else {
         let spread = e.aiming ? d.aimSpread : d.spread;
@@ -6118,13 +6419,13 @@ function updatePlayer(dt) {
   } else if (it && it.kind === 'heal' && clickQueued) startHeal(e);
   // mode construction ou clé à molette
   if (e.buildMode && e.mode === 'ground') {
-    if ((mouseDown || clickQueued) && gameTime >= e.nextBuild) {
+    if ((fireHeld() || clickQueued) && gameTime >= e.nextBuild) {
       const sp = buildSpec(e, e.buildType, camYaw, camPitch);
       if (placeStructure(sp, e)) e.nextBuild = gameTime + 0.12;
       else if (clickQueued && !structures.has(sp.key) && e[e.buildMat] >= BUILD_COST && !structSupported(sp)) flashCenter('Impossible : la pièce doit toucher le sol ou une autre construction');
       else if (clickQueued && e[e.buildMat] < BUILD_COST) flashCenter(`Pas assez de ${MATS[e.buildMat].name.toLowerCase()} : change de matériau (${kl('mat')}) ou récolte avec la clé (${kl('wrench')})`);
     }
-  } else if (e.sel === -1 && mouseDown) {
+  } else if (e.sel === -1 && fireHeld()) {
     const cp = Math.cos(camPitch);
     const dx = -Math.sin(camYaw) * cp, dy = Math.sin(camPitch), dz = -Math.cos(camYaw) * cp;
     const o = _v2.copy(camera.position).addScaledVector(_tmp.set(dx, dy, dz), camDist);
@@ -6470,6 +6771,8 @@ function drawBigMap() {
 // On mémorise le code PHYSIQUE de la touche (e.code) : le réglage reste valable en AZERTY comme en QWERTY.
 // « ch » = lettre par défaut (convertie selon le clavier), « def » = touches physiques par défaut.
 const KEY_ACTIONS = [
+  { id: 'fire', g: 'COMBAT', label: 'Tirer / frapper / poser', def: ['Mouse0'] },
+  { id: 'aim', g: 'COMBAT', label: 'Viser (en construction : changer de matériau)', def: ['Mouse2'] },
   { id: 'fwd', g: 'DÉPLACEMENTS', label: 'Avancer', def: ['KeyW', 'ArrowUp'] },
   { id: 'back', g: 'DÉPLACEMENTS', label: 'Reculer', def: ['KeyS', 'ArrowDown'] },
   { id: 'left', g: 'DÉPLACEMENTS', label: 'Aller à gauche', def: ['KeyA', 'ArrowLeft'] },
@@ -6519,7 +6822,7 @@ if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.ge
 }).catch(() => {});
 function saveKeymap() { keymapCustom = true; try { localStorage.setItem(KEYS_STORE, JSON.stringify(keymap)); } catch (e) {} }
 const held = id => keymap[id].some(c => keys[c]);
-const SPECIAL_KEYS = { Space: 'Espace', ShiftLeft: 'Maj G', ShiftRight: 'Maj D', ControlLeft: 'Ctrl G', ControlRight: 'Ctrl D', AltLeft: 'Alt', AltRight: 'Alt Gr',
+const SPECIAL_KEYS = { Mouse0: 'Clic gauche', Mouse1: 'Clic molette', Mouse2: 'Clic droit', Mouse3: 'Souris 4', Mouse4: 'Souris 5', Space: 'Espace', ShiftLeft: 'Maj G', ShiftRight: 'Maj D', ControlLeft: 'Ctrl G', ControlRight: 'Ctrl D', AltLeft: 'Alt', AltRight: 'Alt Gr',
   MetaLeft: 'Cmd', MetaRight: 'Cmd D', Tab: 'Tab', CapsLock: 'Verr Maj', Enter: 'Entrée', Backspace: 'Retour', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backquote: '²' };
 function keyLabel(code) {
   if (!code) return '—';
@@ -6537,9 +6840,9 @@ const actionsFor = code => KEY_ACTIONS.filter(a => keymap[a.id].includes(code)).
 function controlsHTML() {
   const k = id => `<kbd>${kl(id)}</kbd>`;
   return `${k('fwd')}${k('left')}${k('back')}${k('right')} se déplacer · <kbd>Souris</kbd> regarder · ${k('jump')} sauter · ${k('sprint')} sprint · ${k('crouch')} accroupi<br>
-  <kbd>Clic gauche</kbd> tirer / se soigner · <kbd>Clic droit</kbd> viser · ${k('reload')} recharger · ${k('interact')} ramasser / ouvrir · ${k('inventory')} inventaire<br>
+  ${k('fire')} tirer / se soigner · ${k('aim')} viser${settings.aimToggle ? ' (appui = basculer)' : ''} · ${k('reload')} recharger · ${k('interact')} ramasser / ouvrir · ${k('inventory')} inventaire<br>
   ${k('slot1')}…${k('slot5')} ou <kbd>Molette</kbd> changer d'objet · ${k('wrench')} clé à molette (récolte bois, pierre, métal)<br>
-  ${k('build')} construire · ${k('pWall')} mur · ${k('pFloor')} sol · ${k('pRamp')} rampe · ${k('pRoof')} toit · ${k('mat')} ou <kbd>Clic droit</kbd> changer de matériau<br>
+  ${k('build')} construire · ${k('pWall')} mur · ${k('pFloor')} sol · ${k('pRamp')} rampe · ${k('pRoof')} toit · ${k('mat')} ou ${k('aim')} changer de matériau<br>
   ${k('map')} carte · ${k('help')} aide · <kbd>Échap</kbd> pause`;
 }
 // fenêtre de réglage des touches
@@ -6555,12 +6858,14 @@ function openKeysModal() {
       return `<button data-k="${a.id}" data-i="${i}" class="${w ? 'wait' : c ? '' : 'none'}">${w ? '…' : c ? keyLabel(c) : 'aucune'}</button>`;
     }).join('') + '</div>';
   }
-  html += '<div class="kr" style="margin-top:10px"><span class="muted">Tirer, viser et la molette restent sur la souris.</span></div>';
+  html += `<div class="kr" style="margin-top:10px"><span>Viser en un appui (pratique sur un pavé tactile : un appui active, un autre désactive)</span><button id="kAimTog" class="${settings.aimToggle ? 'wait' : ''}">${settings.aimToggle ? 'OUI' : 'NON'}</button></div>`;
+  html += '<div class="kr"><span class="muted">Tu peux mettre un clic de souris ou une touche du clavier sur n\'importe quelle action. La molette change toujours d\'objet.</span></div>';
   html += '<div class="mrow" style="margin-top:12px"><button class="btn alt" id="kReset">RÉINITIALISER</button><button class="btn" id="kDone">TERMINÉ</button></div>';
   openModal(html);
   $('modalBox').classList.add('keys');
   $('kReset').onclick = () => { keymap = defaultKeymap(); try { localStorage.removeItem(KEYS_STORE); } catch (e) {} keymapCustom = false; keyCapture = null; openKeysModal(); syncSettingsUI(); };
   $('kDone').onclick = closeKeysModal;
+  $('kAimTog').onclick = () => { settings.aimToggle = !settings.aimToggle; aimToggled = false; saveSettings(); openKeysModal(); };
   $('modalBox').querySelectorAll('button[data-k]').forEach(b => b.onclick = () => { keyCapture = { id: b.dataset.k, i: +b.dataset.i }; openKeysModal(); });
 }
 function closeKeysModal() { keyCapture = null; keysModalOpen = false; $('modalBox').classList.remove('keys'); closeModal(); syncSettingsUI(); }
@@ -6575,6 +6880,14 @@ window.addEventListener('keydown', e => {
     const arr = [...keymap[id]]; arr[i] = e.code; keymap[id] = arr.filter(Boolean);
   }
   keyCapture = null; saveKeymap(); openKeysModal();
+}, true);
+window.addEventListener('mousedown', e => {
+  if (!keyCapture || (e.target.closest && e.target.closest('#kDone,#kReset,#kAimTog'))) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const { id, i } = keyCapture, code = 'Mouse' + e.button;
+  for (const a of KEY_ACTIONS) keymap[a.id] = keymap[a.id].filter(c => c !== code);
+  const arr = [...keymap[id]]; arr[i] = code; keymap[id] = arr.filter(Boolean);
+  keyCapture = null; saveKeymap(); setTimeout(openKeysModal, 0);
 }, true);
 // --- inventaire à l'écran
 const slotEls = [];
@@ -6601,7 +6914,7 @@ function updateHUD() {
   $('hpBar').lastElementChild.textContent = Math.max(0, Math.ceil(e.hp));
   const key = e.inv.map(it => it ? (it.kind + it.type + (it.rarity ?? '') + (it.count ?? '')) : '-').join('|') + e.sel + e.buildMode + Object.values(e.ammo).join(',');
   wrenchEl.classList.toggle('sel', e.sel === -1 && !e.buildMode);
-  { const wi = wrenchEl.querySelector('.ico'); if (!wi.src) wi.src = itemIcon('wrench', 'wrench'); }
+  { const wi = wrenchEl.querySelector('.ico'), tid = (e.look && e.look.tool) || 't_classique'; if (wi.dataset.t !== tid) { wi.dataset.t = tid; wi.src = itemIcon('wrench', tid); } }
   $('buildBar').classList.toggle('hidden', !e.buildMode);
   if (e.buildMode) {
     for (const d of $('buildBar').children) if (d.dataset.t) d.classList.toggle('sel', d.dataset.t === e.buildType);
@@ -6782,11 +7095,14 @@ function updatePreview(dt) {
   }
   const showGlider = (tryOn && tryOn.slot === 'glider') || (lobbyTab === 'locker' && lockerSlot === 'glider');
   prev.robot.glider.visible = showGlider;
+  const showTool = (tryOn && tryOn.slot === 'tool') || (lobbyTab === 'locker' && lockerSlot === 'tool');
+  if (showTool && !prev.robot.toolOn) { prev.robot.gun.add(buildWrenchMesh(look.tool)); prev.robot.toolOn = true; }
+  prev.robot.gun.visible = showTool;
   if (prev.spin) prev.yaw += dt * 0.6;
   prev.robot.root.rotation.y = prev.yaw + Math.PI;
   const t = performance.now() / 1000;
   prev.robot.inner.position.y = Math.sin(t * 2) * 0.02;
-  prev.robot.armL.rotation.x = Math.sin(t * 1.3) * 0.08; prev.robot.armR.rotation.x = -Math.sin(t * 1.3) * 0.08;
+  prev.robot.armL.rotation.x = Math.sin(t * 1.3) * 0.08; prev.robot.armR.rotation.x = (showTool ? 0.9 : 0) - Math.sin(t * 1.3) * 0.08;
   for (const sp of prev.robot.spins) sp.rotation.y += dt * (sp.userData.spd || 12);
   const fit = Math.max(1, 0.75 / Math.max(0.3, prev.cam.aspect));   // recule si l'aperçu est étroit
   if (showGlider) { prev.cam.position.set(0, 2.4, 10 * fit); prev.cam.lookAt(0, 1.9, 0); }
@@ -6805,6 +7121,7 @@ function thumbFor(item) {
     const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(-2, 4, -5); thumbR.sc.add(d);
     const d2 = new THREE.DirectionalLight(0xffffff, 1.2); d2.position.set(3, 2, 4); thumbR.sc.add(d2);
   }
+  if (item.slot === 'tool') { const u = itemIcon('wrench', item.id); thumbCache.set(item.id, u); return u; }
   const look = { ...DEFAULT_EQUIP, paint: item.slot === 'paint' ? item.id : 'p_bleu', [item.slot]: item.id };
   const rob = createCharacter(look);
   thumbR.sc.add(rob.root);
@@ -6878,7 +7195,10 @@ function shopRotation() {
   const r = mulberry32(hashStr('boutique' + dayKey()));
   const pool = COSMETICS.filter(c => !c.free && !c.season).map(c => [r(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   const featured = pool.filter(c => c.rarity >= 3).slice(0, 2);
-  const daily = pool.filter(c => !featured.includes(c)).slice(0, 8);
+  const rest = pool.filter(c => !featured.includes(c));
+  const pickSlot = (slot, n) => rest.filter(c => c.slot === slot).slice(0, n);
+  const fixed = [...pickSlot('tool', 3), ...pickSlot('glider', 3)];
+  const daily = [...fixed, ...rest.filter(c => !fixed.includes(c))].slice(0, 12);
   return { featured, daily };
 }
 function untilMidnight() {
@@ -7372,7 +7692,7 @@ function applyEnt(e, a, synthWeapon) {
   const f = a[9];
   e.crouch = !!(f & 1); e.aiming = !!(f & 2); e.sprint = !!(f & 4); e.buildMode = !!(f & 8);
   e.healT = f & 16 ? 0.5 : 0; e.reloadT = f & 32 ? 0.5 : 0; e.swimming = !!(f & 64); e.onGround = !!(f & 128); e.moving = !!(f & 512);
-  if (f & 256) e.swingT = Math.max(e.swingT, 0.25);
+  if ((f & 256) && e.swingT <= 0) e.swingT = SWING_T;
   e.h = e.crouch ? CONFIG.CROUCH_H : CONFIG.PLAYER_H;
   e.aimPitch = a[11];
   if (synthWeapon) {
@@ -8106,7 +8426,7 @@ function showPause() {
   paused = true; $('pause').classList.remove('hidden'); $('pauseMsg').textContent = online() ? 'Partie en ligne : le jeu continue pendant la pause !' : '';
   $('bigmap').classList.add('hidden'); mapOpen = false;
   for (const k in keys) keys[k] = false;
-  mouseDown = false; aimHeld = false;
+  aimToggled = false;
 }
 $('btnResume').onclick = () => lockPointer();
 $('btnKeys').onclick = () => openKeysModal();
@@ -8127,10 +8447,11 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mousedown', e => {
   if (state !== 'play' || paused || document.pointerLockElement !== canvas) return;
-  if (e.button === 0) { mouseDown = true; clickQueued = true; }
-  if (e.button === 2) { aimHeld = true; if (player && player.buildMode) cycleMat(); }
+  const code = 'Mouse' + e.button;
+  keys[code] = true;
+  for (const a of actionsFor(code)) doAction(a);
 });
-document.addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; if (e.button === 2) aimHeld = false; });
+document.addEventListener('mouseup', e => { keys['Mouse' + e.button] = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('wheel', e => {
   if (state !== 'play' || paused || !player || !player.alive) return;
@@ -8157,6 +8478,8 @@ function cycleMat() {
 }
 function doAction(a) {
   const p = player;
+  if (a === 'fire') { clickQueued = true; return; }
+  if (a === 'aim') { if (p && p.buildMode) cycleMat(); else if (settings.aimToggle) aimToggled = !aimToggled; return; }
   switch (a) {
     case 'map': mapOpen = !mapOpen; $('bigmap').classList.toggle('hidden', !mapOpen); break;
     case 'help': $('help').classList.toggle('hidden'); break;
@@ -8189,7 +8512,7 @@ document.addEventListener('keydown', e => {
   for (const a of acts) doAction(a);
 });
 document.addEventListener('keyup', e => { keys[e.code] = false; });
-window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; aimHeld = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; aimToggled = false; });
 
 function simulateClient(dt) {
   gameTime += dt;
