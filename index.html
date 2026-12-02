@@ -84,6 +84,12 @@
   .card .cmeta { padding: 2px 8px 8px; font-size: 12px; opacity: 0.9; text-transform: capitalize; }
   .card .own { color: #7bdc4a; font-weight: 700; }
   .card.locked { filter: grayscale(0.8) brightness(0.6); }
+  .card.r5 { border: 2px solid transparent; background: linear-gradient(180deg, #4a3a10 0%, #1a1426 100%) padding-box, linear-gradient(120deg, #ffe34a, #ff6ad5, #5ff3ff, #ffe34a) border-box; background-size: 100% 100%, 300% 300%; animation: mythB 3s linear infinite; box-shadow: 0 0 18px rgba(255,227,74,0.35); }
+  .card.r5::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,0.28) 50%, transparent 65%); background-size: 250% 100%; animation: mythS 2.6s ease-in-out infinite; }
+  .card.r5 .cmeta::before { content: '★ '; color: #ffe34a; }
+  @keyframes mythB { to { background-position: 0 0, 300% 0; } }
+  @keyframes mythS { 0% { background-position: 150% 0; } 60%, 100% { background-position: -100% 0; } }
+  .mythHead { background: linear-gradient(90deg, #ffe34a, #ff6ad5, #5ff3ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
   #lockerSlots { display: flex; gap: 10px; margin: 14px 0 18px; flex-wrap: wrap; }
   .slotBtn { width: 120px; background: rgba(255,255,255,0.06); border: 2px solid rgba(255,255,255,0.12); border-radius: 12px; color: #fff; cursor: pointer; padding: 6px; display: flex; flex-direction: column; align-items: center; }
   .slotBtn.sel { border-color: #ffb238; background: rgba(255,178,56,0.15); }
@@ -416,6 +422,8 @@
       <div id="tabShop" class="tab hidden">
         <h2 class="tabTitle">Boutique <small id="shopTimer"></small></h2>
         <div class="shopTop"><div><h3>À la une</h3><div id="shopFeatured" class="grid feat"></div></div><div id="shopDetail" class="panel"></div></div>
+        <h3 class="mythHead">★ Vitrine mythique · animés et ultra-rares</h3>
+        <div id="shopMythic" class="grid"></div>
         <h3>Objets du jour</h3>
         <div id="shopDaily" class="grid"></div>
         <h3>Cristaux <small class="muted">(achat simulé, version démo)</small></h3>
@@ -3867,6 +3875,27 @@ const COSMETICS = [
   { id: 't_or', slot: 'tool', name: 'Clé en or', rarity: 3, price: { cr: 1000 }, data: { type: 'gold' } },
   { id: 't_lave', slot: 'tool', name: 'Clé de lave', rarity: 4, price: { cr: 1500 }, data: { type: 'lava' } },
   { id: 't_cristal', slot: 'tool', name: 'Clé de cristal', rarity: 4, price: { cr: 1600 }, data: { type: 'crystal' } },
+  // --- MYTHIQUES (animés) et peintures animées légendaires
+  { id: 'p_m_lave', slot: 'paint', name: 'Cœur de lave', rarity: 5, price: { cr: 3000 }, data: { anim: 'lava', main: 0x2a1a14, dark: 0x140c0a, light: 0x3a2a22, accent: 0xff7a1a, finish: 'matte' } },
+  { id: 'p_m_galaxie', slot: 'paint', name: 'Galaxie vivante', rarity: 5, price: { cr: 3200 }, data: { anim: 'galaxy', main: 0x140a2a, dark: 0x0a0618, light: 0x2a1a4a, accent: 0xd8c0ff } },
+  { id: 'p_m_holo', slot: 'paint', name: 'Hologramme', rarity: 5, price: { cr: 3000 }, data: { anim: 'holo', main: 0x08303a, dark: 0x062028, light: 0x0a4050, accent: 0x5ff3ff, finish: 'gloss' } },
+  { id: 'p_m_or', slot: 'paint', name: 'Or liquide', rarity: 5, price: { cr: 3500 }, data: { anim: 'goldflow', finish: 'metal', main: 0xe8b020, dark: 0x6a4a10, light: 0xffe080, accent: 0xfff0b0 } },
+  { id: 'p_l_arcenciel', slot: 'paint', name: 'Arc-en-ciel', rarity: 4, price: { cr: 2000 }, data: { anim: 'rainbow', main: 0xffffff, dark: 0x2b2f36, light: 0xf2f2f2, accent: 0xffffff, finish: 'gloss' } },
+  { id: 'p_l_circuit', slot: 'paint', name: 'Circuit vivant', rarity: 4, price: { cr: 1900 }, data: { anim: 'circuit', main: 0x0a1418, dark: 0x05090c, light: 0x14242a, accent: 0x3fffa8 } },
+  { id: 'p_l_plasma', slot: 'paint', name: 'Plasma', rarity: 4, price: { cr: 1900 }, data: { anim: 'plasma', main: 0x200a3a, dark: 0x100520, light: 0x3a1a5a, accent: 0xc07aff, finish: 'gloss' } },
+  { id: 'p_l_givre', slot: 'paint', name: 'Givre éternel', rarity: 4, price: { cr: 1800 }, data: { anim: 'frost', main: 0xbfe8ff, dark: 0x5a8ab0, light: 0xf2fbff, accent: 0xffffff, finish: 'gloss' } },
+  { id: 'v_m_prisme', slot: 'visor', name: 'Visière prisme', rarity: 5, price: { cr: 2600 }, data: { color: 0xffffff, anim: 'prism' } },
+  { id: 'v_l_coeur', slot: 'visor', name: 'Cœur battant', rarity: 4, price: { cr: 1500 }, data: { color: 0xff2a5a, anim: 'heart' } },
+  { id: 'h_m_flammes', slot: 'head', name: 'Couronne de flammes', rarity: 5, price: { cr: 2800 }, data: { type: 'flamecrown' } },
+  { id: 'h_m_orbes', slot: 'head', name: 'Orbes gravitationnels', rarity: 5, price: { cr: 2800 }, data: { type: 'orbs' } },
+  { id: 'h_m_halo', slot: 'head', name: 'Halo divin', rarity: 5, price: { cr: 3000 }, data: { type: 'divinehalo' } },
+  { id: 'b_m_ange', slot: 'back', name: 'Ailes d\'ange mécaniques', rarity: 5, price: { cr: 3400 }, data: { type: 'angelwings' } },
+  { id: 'b_m_anneaux', slot: 'back', name: 'Anneaux quantiques', rarity: 5, price: { cr: 3000 }, data: { type: 'qrings' } },
+  { id: 'b_m_reacteur', slot: 'back', name: 'Propulseurs stellaires', rarity: 5, price: { cr: 2900 }, data: { type: 'thrusters' } },
+  { id: 'g_m_phenix', slot: 'glider', name: 'Phénix', rarity: 5, price: { cr: 3500 }, data: { type: 'phoenix' } },
+  { id: 'g_m_portail', slot: 'glider', name: 'Portail dimensionnel', rarity: 5, price: { cr: 3200 }, data: { type: 'portal' } },
+  { id: 't_m_quantique', slot: 'tool', name: 'Clé quantique', rarity: 5, price: { cr: 2800 }, data: { type: 'quantum' } },
+  { id: 't_m_foudre', slot: 'tool', name: 'Marteau de foudre', rarity: 5, price: { cr: 3000 }, data: { type: 'thunder' } },
   // --- EXCLUSIFS « Saison 1 · Protocole » (uniquement via le passe de combat, jamais en boutique)
   { id: 's1_p_protocole', slot: 'paint', name: 'Protocole', rarity: 3, season: 's1', data: { main: 0x2b3a55, dark: 0x141c2c, light: 0xdfe8f5, accent: 0x5ff3ff, glow: 0x5ff3ff, pattern: 'stripes' } },
   { id: 's1_p_rouille', slot: 'paint', name: 'Rouille Noble', rarity: 1, season: 's1', data: { main: 0xa0582a, dark: 0x4a2a14, light: 0xd8b890, accent: 0x6a3a1a, pattern: 'spots' } },
@@ -3892,7 +3921,7 @@ const COS = Object.fromEntries(COSMETICS.map(c => [c.id, c]));
 const SLOTS = [['paint', 'Peinture'], ['visor', 'Visière'], ['head', 'Tête'], ['back', 'Dos'], ['glider', 'Planeur'], ['tool', 'Outil']];
 const DEFAULT_EQUIP = { paint: 'p_orange', visor: 'v_cyan', head: 'h_antenne', back: 'b_sac', glider: 'g_delta', tool: 't_classique' };
 function randomCosmetics() {
-  const pick = slot => { const l = COSMETICS.filter(c => c.slot === slot && !c.season); return l[Math.floor(Math.random() * l.length)].id; };
+  const pick = slot => { const l = COSMETICS.filter(c => c.slot === slot && !c.season && (c.rarity < 5 || Math.random() < 0.08)); return l[Math.floor(Math.random() * l.length)].id; };
   return { paint: pick('paint'), visor: pick('visor'), head: Math.random() < 0.5 ? 'h_antenne' : pick('head'), back: Math.random() < 0.5 ? 'b_sac' : pick('back'), glider: pick('glider'), tool: Math.random() < 0.5 ? 't_classique' : pick('tool') };
 }
 
@@ -3937,6 +3966,68 @@ function glowMat(hex, k = 2.0) {
   if (!glowCache.has(key)) { const m = new THREE.MeshBasicMaterial({ color: hex }); m.color.multiplyScalar(k); glowCache.set(key, m); }
   return glowCache.get(key);
 }
+// ---------- peintures animées (mythiques / légendaires) : motifs qui bougent, calculés par la carte graphique
+const ANIM_FX = {
+  lava: `vec3 ap = vAP * 5.0;
+    float n = gNoise(ap.xy + vec2(0.0, -t * 0.5)) + gNoise(ap.zy * 1.3 + vec2(t * 0.3, 0.0));
+    float cr = 1.0 - smoothstep(0.03, 0.12, abs(n - 1.0));
+    diffuseColor.rgb = vec3(0.05, 0.03, 0.025);
+    totalEmissiveRadiance += vec3(4.0, 1.1, 0.15) * cr * (0.75 + 0.25 * sin(t * 3.0 + ap.y)) + vec3(0.5, 0.1, 0.02) * smoothstep(0.65, 1.0, n * 0.5);`,
+  galaxy: `vec3 ap = vAP * 9.0;
+    float neb = gNoise(ap.xy * 0.35 + t * 0.05) * 0.6 + gNoise(ap.zy * 0.5 - t * 0.04) * 0.4;
+    vec3 base = mix(vec3(0.02, 0.01, 0.06), vec3(0.28, 0.06, 0.42), smoothstep(0.35, 0.8, neb));
+    base = mix(base, vec3(0.04, 0.16, 0.5), smoothstep(0.55, 0.9, gNoise(ap.yz * 0.4 + 3.0 + t * 0.03)));
+    diffuseColor.rgb = base;
+    vec3 cell = floor(vAP * 38.0);
+    float h = gHash(cell.xy + cell.z * 17.0);
+    totalEmissiveRadiance += vec3(2.6, 2.5, 3.2) * step(0.94, h) * max(0.0, sin(t * 3.0 + h * 60.0)) + base * 0.7;`,
+  rainbow: `float hh = fract(vAP.y * 0.7 + vAP.x * 0.3 + vAP.z * 0.2 + t * 0.18);
+    vec3 rgb = clamp(abs(mod(hh * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    diffuseColor.rgb = rgb * rgb * 0.85 + 0.04;
+    totalEmissiveRadiance += diffuseColor.rgb * 0.4;`,
+  holo: `float scan = smoothstep(0.55, 1.0, sin(vAP.y * 60.0 - t * 6.0) * 0.5 + 0.5);
+    float flick = 0.82 + 0.18 * step(0.5, fract(sin(floor(t * 12.0)) * 43758.5));
+    float frh = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.0);
+    diffuseColor.rgb = vec3(0.02, 0.1, 0.14);
+    totalEmissiveRadiance += vec3(0.15, 1.5, 2.1) * (0.3 + scan * 0.8 + frh * 1.5) * flick;`,
+  circuit: `vec2 gg = vAP.xy * 9.0 + vec2(vAP.z * 9.0, 0.0);
+    vec2 ff = abs(fract(gg) - 0.5);
+    float line = 1.0 - smoothstep(0.04, 0.08, min(ff.x, ff.y));
+    float trav = smoothstep(0.82, 1.0, fract((gg.x + gg.y) * 0.25 - t * 0.7));
+    diffuseColor.rgb = vec3(0.02, 0.05, 0.08);
+    totalEmissiveRadiance += vec3(0.1, 1.5, 0.95) * line * (0.25 + trav * 3.2);`,
+  plasma: `vec3 ap = vAP * 6.0;
+    float n = gNoise(ap.xy + t * 0.8) + gNoise(ap.zy * 1.4 - t * 0.6);
+    float arc = 1.0 - smoothstep(0.0, 0.07, abs(fract(n * 2.0) - 0.5));
+    diffuseColor.rgb = vec3(0.12, 0.03, 0.22);
+    totalEmissiveRadiance += vec3(1.7, 0.5, 3.3) * arc * (0.6 + 0.4 * sin(t * 7.0 + n * 9.0)) + vec3(0.15, 0.03, 0.3);`,
+  goldflow: `float b = smoothstep(0.9, 1.0, sin(vAP.y * 7.0 + vAP.x * 3.0 - t * 2.5) * 0.5 + 0.5);
+    totalEmissiveRadiance += vec3(2.6, 1.7, 0.4) * b + vec3(0.14, 0.09, 0.0);`,
+  frost: `vec3 cell = floor(vAP * 30.0);
+    float h = gHash(cell.xy + cell.z * 13.0);
+    float frh = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+    totalEmissiveRadiance += vec3(2.6, 3.0, 3.4) * step(0.95, h) * max(0.0, sin(t * 2.5 + h * 40.0)) + vec3(0.3, 0.6, 0.9) * frh;`,
+};
+function animPaintMat(kind, hex, finish = 'paint') {
+  const key = 'anim:' + kind + ':' + hex;
+  if (paintCache.has(key)) return paintCache.get(key);
+  const metal = finish === 'metal';
+  const m = new THREE.MeshStandardMaterial({ color: hex, metalness: metal ? 0.85 : 0.05, roughness: metal ? 0.22 : finish === 'matte' ? 0.7 : 0.32, envMap: envCube, envMapIntensity: metal ? 1.1 : 0.5 });
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uRim = RIM; sh.uniforms.uTime = gfxTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uRim; uniform float uTime; varying vec3 vAP;\n' + NOISE_GLSL)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float t = uTime;\n' + ANIM_FX[kind] + '\n}')
+      .replace('#include <opaque_fragment>', 'outgoingLight += uRim * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);\n#include <opaque_fragment>');
+  };
+  m.customProgramCacheKey = () => 'animPaint:' + kind;
+  paintCache.set(key, m);
+  return m;
+}
+// animations des accessoires : chaque robot garde une liste de petites fonctions appelées à chaque image
+let curAnims = null;
+const addAnim = f => { if (curAnims) curAnims.push(f); };
+const gm = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
 const mainPaintMat = look => { const P = COS[(typeof look === 'object' ? look : DEFAULT_EQUIP).paint].data; return paintMat(P.main, P.finish || 'paint'); };
 const rboxCache = new Map();
 function rboxGeo(w, h, d) {
@@ -3980,6 +4071,36 @@ const basicCache = new Map();
 const basic = hex => { if (!basicCache.has(hex)) basicCache.set(hex, new THREE.MeshBasicMaterial({ color: hex })); return basicCache.get(hex); };
 function buildHeadAcc(type, head, mats, add) {
   const { main, dark, accent } = mats;
+  if (type === 'flamecrown') {                       // couronne d'or surmontée de flammes qui dansent
+    const g = new THREE.Group(); g.position.y = 0.26; head.add(g);
+    gm(new THREE.TorusGeometry(0.24, 0.035, 8, 24), paintMat(0xf2c230, 'metal'), 0, 0, 0, g).rotation.x = Math.PI / 2;
+    const flames = [];
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2, f = new THREE.Group(); f.position.set(Math.cos(a) * 0.22, 0.02, Math.sin(a) * 0.22); g.add(f);
+      gm(new THREE.ConeGeometry(0.06, 0.26, 8), glowMat(0xff7a1a, 2.2), 0, 0.13, 0, f);
+      gm(new THREE.ConeGeometry(0.035, 0.18, 8), glowMat(0xffe34a, 2.8), 0, 0.1, 0, f);
+      flames.push(f);
+    }
+    gm(new THREE.OctahedronGeometry(0.06), glowMat(0xff3b6b, 2.6), 0, 0.03, -0.25, g);
+    addAnim(t => flames.forEach((f, i) => { f.scale.set(1, 0.75 + 0.45 * Math.abs(Math.sin(t * 9 + i * 1.7)), 1); f.rotation.z = Math.sin(t * 5 + i) * 0.15; }));
+    return;
+  }
+  if (type === 'orbs') {                              // trois orbes en orbite autour de la tête
+    const cols = [0x5ff3ff, 0xff6ad5, 0xffe34a], orbs = cols.map(c => { const o = new THREE.Group(); head.add(o); gm(new THREE.SphereGeometry(0.075, 14, 10), glowMat(c, 2.8), 0, 0, 0, o); gm(new THREE.TorusGeometry(0.11, 0.012, 6, 18), glowMat(c, 1.6), 0, 0, 0, o); return o; });
+    addAnim(t => orbs.forEach((o, i) => {
+      const a = t * (1.6 + i * 0.35) + i * 2.1, tilt = 0.5 + i * 0.6;
+      o.position.set(Math.cos(a) * 0.48, 0.12 + Math.sin(a) * Math.sin(tilt) * 0.2, Math.sin(a) * 0.48 * Math.cos(tilt * 0.3));
+      o.children[1].rotation.set(t * 2, t * 3, 0);
+    }));
+    return;
+  }
+  if (type === 'divinehalo') {                        // halo à rayons qui tourne et flotte
+    const g = new THREE.Group(); head.add(g);
+    gm(new THREE.TorusGeometry(0.3, 0.025, 8, 32), glowMat(0xfff0b0, 2.6), 0, 0, 0, g).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; const r = gm(new THREE.ConeGeometry(0.025, i % 2 ? 0.1 : 0.17, 4), glowMat(0xffe34a, 2.4), Math.cos(a) * 0.38, 0, Math.sin(a) * 0.38, g); r.rotation.z = -Math.PI / 2; r.rotation.y = -a; }
+    addAnim(t => { g.position.y = 0.48 + Math.sin(t * 2.2) * 0.04; g.rotation.y = t * 0.8; g.rotation.x = Math.sin(t * 1.3) * 0.08; });
+    return;
+  }
   if (type === 'antenna' || type === 'double') {
     for (const sx of type === 'double' ? [-0.17, 0.17] : [0.17]) {
       add(0.04, 0.26, 0.04, dark, sx, 0.35, 0, head);
@@ -4035,6 +4156,44 @@ function buildHeadAcc(type, head, mats, add) {
 }
 function buildBackAcc(type, inner, mats, add) {
   const { main, dark, accent } = mats;
+  if (type === 'angelwings') {                        // ailes mécaniques à plumes d'acier qui battent
+    gm(new RoundedBoxGeometry(0.34, 0.4, 0.16, 2, 0.05), paintMat(0xe8ecf2, 'gloss'), 0, 1.2, 0.3, inner);
+    gm(new THREE.SphereGeometry(0.06, 12, 8), glowMat(0x9fe8ff, 2.6), 0, 1.24, 0.39, inner);
+    const wings = [];
+    for (const sx of [-1, 1]) {
+      const w = new THREE.Group(); w.position.set(sx * 0.14, 1.32, 0.34); inner.add(w);
+      for (let k = 0; k < 6; k++) {
+        const L = 0.95 - k * 0.11, f = gm(new RoundedBoxGeometry(L, 0.06, 0.12, 1, 0.025), paintMat(k % 2 ? 0xffffff : 0xdfe6ee, 'metal'), sx * L / 2, 0.08 - k * 0.11, 0.04 + k * 0.012, w);
+        f.rotation.z = sx * (0.35 - k * 0.12);
+        gm(new THREE.BoxGeometry(L * 0.85, 0.012, 0.13), glowMat(0xffe34a, 2.2), sx * L * 0.48, 0.05 - k * 0.11 + (sx > 0 ? 0 : 0), 0.045 + k * 0.012, w).rotation.z = sx * (0.35 - k * 0.12);
+      }
+      wings.push([w, sx]);
+    }
+    addAnim(t => wings.forEach(([w, sx]) => { w.rotation.z = sx * (Math.sin(t * 3) * 0.3 + 0.05); w.rotation.y = sx * -0.35; }));
+    return;
+  }
+  if (type === 'qrings') {                            // gyroscope : trois anneaux qui tournent sur trois axes
+    const g = new THREE.Group(); g.position.set(0, 1.2, 0.52); inner.add(g);
+    const core = gm(new THREE.IcosahedronGeometry(0.1, 1), glowMat(0xffffff, 3), 0, 0, 0, g);
+    const rings = [[0.24, 0x5ff3ff], [0.3, 0xff6ad5], [0.36, 0xffe34a]].map(([r, c]) => gm(new THREE.TorusGeometry(r, 0.018, 8, 40), glowMat(c, 2.4), 0, 0, 0, g));
+    gm(new THREE.CylinderGeometry(0.04, 0.04, 0.22, 8), dark, 0, 0, -0.14, inner).rotation.x = Math.PI / 2;
+    addAnim(t => { rings[0].rotation.set(t * 1.7, 0, 0); rings[1].rotation.set(0, t * 1.3, Math.PI / 3); rings[2].rotation.set(t * 0.9, t * 0.7, 0); core.scale.setScalar(1 + Math.sin(t * 5) * 0.15); g.position.y = 1.2 + Math.sin(t * 2) * 0.03; });
+    return;
+  }
+  if (type === 'thrusters') {                         // deux propulseurs avec flammes bleues qui pulsent
+    const flames = [];
+    gm(new RoundedBoxGeometry(0.5, 0.36, 0.16, 2, 0.05), paintMat(0x2b2f36, 'metal'), 0, 1.2, 0.3, inner);
+    for (const sx of [-1, 1]) {
+      gm(new THREE.CylinderGeometry(0.1, 0.12, 0.48, 14), paintMat(0xb8c0cc, 'metal'), sx * 0.2, 1.12, 0.42, inner);
+      gm(new THREE.TorusGeometry(0.1, 0.02, 8, 16), glowMat(0x5ff3ff, 2.4), sx * 0.2, 0.9, 0.42, inner).rotation.x = Math.PI / 2;
+      const f = new THREE.Group(); f.position.set(sx * 0.2, 0.86, 0.42); inner.add(f);
+      gm(new THREE.ConeGeometry(0.08, 0.4, 10), glowMat(0x4f9fff, 2.4), 0, -0.2, 0, f).rotation.x = Math.PI;
+      gm(new THREE.ConeGeometry(0.045, 0.26, 10), glowMat(0xe0f4ff, 3), 0, -0.13, 0, f).rotation.x = Math.PI;
+      flames.push(f);
+    }
+    addAnim(t => flames.forEach((f, i) => f.scale.set(1, 0.7 + 0.45 * Math.abs(Math.sin(t * 14 + i * 2)), 1)));
+    return;
+  }
   if (type === 'pack') add(0.5, 0.52, 0.2, dark, 0, 1.15, 0.31);
   else if (type === 'crate') { add(0.5, 0.46, 0.3, paintMat(0xa8743f), 0, 1.15, 0.36); add(0.52, 0.06, 0.32, paintMat(0x6b4423), 0, 1.36, 0.36); }
   else if (type === 'tank') { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.66, 12), paintMat(0xe0b53a)); t.position.set(0, 1.18, 0.34); t.castShadow = true; inner.add(t); add(0.08, 0.08, 0.08, dark, 0, 1.55, 0.34); }
@@ -4078,6 +4237,38 @@ function buildGliderAcc(type, glider, mats) {
   const { main, dark, accent } = mats;
   const add = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(boxGeo(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; glider.add(m); return m; };
   const struts = () => { for (const sx of [-0.5, 0.5]) add(0.04, 1.2, 0.04, dark, sx, -0.6, 0); };
+  if (type === 'phoenix') {                           // phénix : ailes de feu qui battent, longue queue de flammes
+    const wings = [];
+    gm(new THREE.SphereGeometry(0.22, 14, 10), glowMat(0xff7a1a, 2), 0, 0.1, 0, glider).scale.set(1, 0.8, 2.2);
+    const hd = gm(new THREE.SphereGeometry(0.15, 12, 8), glowMat(0xffb23a, 2.4), 0, 0.2, -0.55, glider);
+    gm(new THREE.ConeGeometry(0.06, 0.2, 6), glowMat(0xffe34a, 3), 0, 0.18, -0.74, glider).rotation.x = -Math.PI / 2;
+    for (const sx of [-1, 1]) {
+      const w = new THREE.Group(); w.position.set(sx * 0.15, 0.1, 0); glider.add(w);
+      for (let k = 0; k < 7; k++) {
+        const L = 1.8 - k * 0.2, fe = gm(new THREE.ConeGeometry(0.12, L, 6), glowMat(k % 2 ? 0xff4a1a : 0xffa23a, 2.2 + k * 0.1), sx * L / 2, 0, -0.35 + k * 0.13, w);
+        fe.rotation.z = sx * Math.PI / 2; fe.scale.z = 0.35;
+      }
+      wings.push([w, sx]);
+    }
+    const tail = [];
+    for (let k = 0; k < 5; k++) { const tp = gm(new THREE.ConeGeometry(0.07, 1.1, 6), glowMat(k % 2 ? 0xffe34a : 0xff5a1a, 2.4), (k - 2) * 0.1, 0.05, 0.9, glider); tp.rotation.x = Math.PI / 2 + 0.2; tail.push(tp); }
+    addAnim(t => { wings.forEach(([w, sx]) => { w.rotation.z = sx * Math.sin(t * 4) * 0.35; }); tail.forEach((tp, i) => { tp.rotation.y = Math.sin(t * 5 + i) * 0.2; tp.scale.y = 0.8 + 0.3 * Math.abs(Math.sin(t * 8 + i)); }); hd.scale.setScalar(1 + Math.sin(t * 9) * 0.06); });
+    for (const x of [-0.35, 0.35]) add(0.03, 1.0, 0.03, glowMat(0xffb23a, 1.6), x, -0.5, 0);
+    return;
+  }
+  if (type === 'portal') {                             // anneau dimensionnel qui tourne, avec un vortex au centre
+    const g = new THREE.Group(); g.position.y = 0.4; g.rotation.x = Math.PI / 2; glider.add(g);
+    const ring = gm(new THREE.TorusGeometry(1.25, 0.09, 10, 48), glowMat(0xb46aff, 2.6), 0, 0, 0, g);
+    const ring2 = gm(new THREE.TorusGeometry(1.08, 0.04, 8, 48), glowMat(0x5ff3ff, 2.4), 0, 0, 0, g);
+    const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+    for (let i = 0; i < 6; i++) { x.strokeStyle = i % 2 ? 'rgba(180,106,255,0.8)' : 'rgba(95,243,255,0.7)'; x.lineWidth = 7; x.beginPath(); for (let a = 0; a < 9; a += 0.1) { const r = a * 7; x.lineTo(64 + Math.cos(a + i * 1.05) * r, 64 + Math.sin(a + i * 1.05) * r); } x.stroke(); }
+    const vort = gm(new THREE.CircleGeometry(1.05, 40), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }), 0, 0, 0, g);
+    vort.castShadow = false;
+    for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; gm(new THREE.OctahedronGeometry(0.1), glowMat(0xffffff, 2.6), Math.cos(a) * 1.25, Math.sin(a) * 1.25, 0, ring); }
+    addAnim(t => { ring.rotation.z = t * 0.9; ring2.rotation.z = -t * 1.4; vort.rotation.z = -t * 2.2; g.scale.setScalar(1 + Math.sin(t * 3) * 0.03); });
+    for (const x2 of [-0.4, 0.4]) add(0.03, 0.9, 0.03, glowMat(0xb46aff, 1.6), x2, -0.25, 0);
+    return;
+  }
   if (type === 'delta' || type === 'stripes' || type === 'gold') {
     const wm = type === 'gold' ? paintMat(0xf2c230) : main;
     add(3.4, 0.08, 1.3, wm, 0, 0, 0);
@@ -4245,11 +4436,19 @@ function createCharacter(arg) {
   const root = new THREE.Group();
   const inner = new THREE.Group(); root.add(inner);
   const fin = P.finish || 'paint';
-  const main = paintMat(P.main, fin), dark = paintMat(P.dark, fin === 'metal' ? 'metal' : 'matte'),
+  const anims = []; curAnims = anims;
+  const main = P.anim ? animPaintMat(P.anim, P.main, fin) : paintMat(P.main, fin), dark = paintMat(P.dark, fin === 'metal' ? 'metal' : 'matte'),
     light = paintMat(P.light, fin === 'metal' ? 'metal' : 'gloss'), accent = paintMat(P.accent, fin);
   const mats = { main, dark, light, accent };
-  const visorHex = cos ? COS[cos.visor].data.color : 0x5ff3ff;
-  const visor = glowMat(visorHex, 2.4);
+  const VD = cos ? COS[cos.visor].data : { color: 0x5ff3ff };
+  const visorHex = VD.color;
+  let visor = glowMat(visorHex, 2.4);
+  if (VD.anim) {
+    visor = new THREE.MeshBasicMaterial({ color: visorHex });
+    const ph = Math.random() * 6;
+    if (VD.anim === 'prism') anims.push(t => visor.color.setHSL((t * 0.12 + ph) % 1, 1, 0.55).multiplyScalar(2.6));
+    else anims.push(t => { const b = Math.pow(Math.max(0, Math.sin(t * 7 + ph)), 8) + Math.pow(Math.max(0, Math.sin(t * 7 + ph - 0.6)), 8) * 0.6; visor.color.setHex(visorHex).multiplyScalar(1.4 + b * 2.4); });
+  }
   const tracked = [];
   const put = (geo, mat, x, y, z, parent = inner) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); tracked.push(m); return m; };
   const part = (w, h, d, mat, x, y, z, parent = inner) => put(rboxGeo(w, h, d), mat, x, y, z, parent);
@@ -4315,8 +4514,9 @@ function createCharacter(arg) {
   buildGliderAcc(cos ? COS[cos.glider].data.type : 'delta', glider, mats);
   glider.visible = false;
   mergeCharacterParts(tracked);
+  curAnims = null;
   const spins = [head.userData.spin, inner.userData.spin, ...(glider.userData.spins || [])].filter(Boolean);
-  return { root, inner, head, armL, armR, legL, legR, gun, gunTip, gunModel: null, glider, gunType: null, spins };
+  return { root, inner, head, armL, armR, legL, legR, gun, gunTip, gunModel: null, glider, gunType: null, spins, anims };
 }
 
 // ---------- défis
@@ -4474,6 +4674,7 @@ const RARITY = [
   { name: 'rare',       color: '#3f9bff', hex: 0x3f9bff, mul: 1.14 },
   { name: 'épique',     color: '#b85cff', hex: 0xb85cff, mul: 1.22 },
   { name: 'légendaire', color: '#ffb22e', hex: 0xffb22e, mul: 1.30 },
+  { name: 'mythique',   color: '#ffe34a', hex: 0xffe34a, mul: 1.38 },
 ];
 const WEAPONS = {
   ar:      { name: "Fusil d'assaut",  short: 'FA', ammo: 'medium',  dmg: 30,  rate: 5.5, mag: 30, reload: 2.2, spread: 0.035, aimSpread: 0.007, pellets: 1, head: 1.5,  range: 260, auto: true,  len: 0.9,  score: 72, pref: 30 },
@@ -4580,6 +4781,21 @@ function buildWrenchMesh(toolId) {
     Cz(0.025, 0.025, 0.6, paintMat(0x9a6a3a, 'matte'), 0, 0.03, -0.18);
     const cup = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), paintMat(0xd23a2a, 'gloss'));
     cup.material = cup.material.clone(); cup.material.side = THREE.DoubleSide; cup.rotation.x = -Math.PI / 2; cup.position.set(0, 0.03, -0.5); g.add(cup);
+  } else if (type === 'quantum') {               // clé quantique : la tête flotte en morceaux autour d'un cœur lumineux
+    B(0.05, 0.05, 0.46, paintMat(0x1c1f26, 'gloss'), 0, 0.03, -0.12);
+    B(0.065, 0.075, 0.18, paintMat(0x5ff3ff, 'gloss'), 0, 0.03, 0.06);
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.05, 1), glowMat(0xffffff, 3)); core.position.set(0, 0.03, -0.46); g.add(core);
+    const parts = [];
+    for (let k = 0; k < 4; k++) { const pc = new THREE.Mesh(rboxGeo(0.06, 0.05, 0.1), glowMat(k % 2 ? 0x5ff3ff : 0xff6ad5, 2.2)); g.add(pc); parts.push(pc); }
+    g.userData.anims = [t => { parts.forEach((pc, k) => { const a = t * 2.4 + k * Math.PI / 2; pc.position.set(Math.cos(a) * 0.02, 0.03 + Math.sin(a) * 0.1, -0.46 + Math.cos(a) * 0.08); pc.rotation.x = a; }); core.scale.setScalar(1 + Math.sin(t * 7) * 0.2); }];
+  } else if (type === 'thunder') {               // marteau de foudre : éclairs qui crépitent sur la tête
+    B(0.05, 0.05, 0.6, paintMat(0x3a4250, 'metal'), 0, 0.03, -0.2);
+    B(0.065, 0.075, 0.18, paintMat(0x2f6bff, 'gloss'), 0, 0.03, 0.06);
+    B(0.16, 0.2, 0.16, paintMat(0xb8c0cc, 'metal'), 0, 0.03, -0.52);
+    B(0.17, 0.04, 0.17, paintMat(0xffe34a, 'metal'), 0, 0.13, -0.52); B(0.17, 0.04, 0.17, paintMat(0xffe34a, 'metal'), 0, -0.07, -0.52);
+    const bolts = [];
+    for (let k = 0; k < 5; k++) { const bo = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.16 + Math.random() * 0.1), glowMat(0x9fe8ff, 3.2)); g.add(bo); bolts.push(bo); }
+    g.userData.anims = [t => bolts.forEach((bo, k) => { const on = Math.sin(t * 23 + k * 7.3) > 0.2; bo.visible = on; if (on) { const a = t * 13 + k * 2; bo.position.set(Math.cos(a) * 0.1, 0.03 + Math.sin(a * 1.3) * 0.12, -0.52 + Math.sin(a) * 0.1); bo.rotation.set(a, a * 0.7, 0); } })];
   } else if (type === 'crystal') {
     B(0.05, 0.05, 0.5, paintMat(0x2a1a4a, 'gloss'), 0, 0.03, -0.15);
     B(0.065, 0.075, 0.18, paintMat(0x6a3aa8, 'gloss'), 0, 0.03, 0.06);
@@ -4974,6 +5190,8 @@ function updateModel(e, dt) {
   }
   if (e.swingT > 0) e.swingT -= dt;
   for (const sp of M.spins) sp.rotation.y += dt * (sp.userData.spd || 14);
+  if (M.anims.length && (e === player || camera.position.distanceToSquared(e.pos) < 6400)) for (const f of M.anims) f(gfxTime.value);
+  if (M.gunModel && M.gunModel.userData.anims) for (const f of M.gunModel.userData.anims) f(gfxTime.value);
   const hs = Math.hypot(e.vel.x, e.vel.z);
   M.inner.position.y = 0;
   if (e.ko) {                         // à terre : allongé, on rampe sur les coudes
@@ -7172,7 +7390,7 @@ function updatePreview(dt) {
   const showGlider = (tryOn && tryOn.slot === 'glider') || (lobbyTab === 'locker' && lockerSlot === 'glider');
   prev.robot.glider.visible = showGlider;
   const showTool = (tryOn && tryOn.slot === 'tool') || (lobbyTab === 'locker' && lockerSlot === 'tool');
-  if (showTool && !prev.robot.toolOn) { prev.robot.gun.add(buildWrenchMesh(look.tool)); prev.robot.toolOn = true; }
+  if (showTool && !prev.robot.toolOn) { prev.robot.toolModel = buildWrenchMesh(look.tool); prev.robot.gun.add(prev.robot.toolModel); prev.robot.toolOn = true; }
   prev.robot.gun.visible = showTool;
   if (prev.spin) prev.yaw += dt * 0.6;
   prev.robot.root.rotation.y = prev.yaw + Math.PI;
@@ -7180,6 +7398,8 @@ function updatePreview(dt) {
   prev.robot.inner.position.y = Math.sin(t * 2) * 0.02;
   prev.robot.armL.rotation.x = Math.sin(t * 1.3) * 0.08; prev.robot.armR.rotation.x = (showTool ? 0.9 : 0) - Math.sin(t * 1.3) * 0.08;
   for (const sp of prev.robot.spins) sp.rotation.y += dt * (sp.userData.spd || 12);
+  for (const f of prev.robot.anims) f(t);
+  if (prev.robot.toolModel && prev.robot.toolModel.userData.anims) for (const f of prev.robot.toolModel.userData.anims) f(t);
   const fit = Math.max(1, 0.75 / Math.max(0.3, prev.cam.aspect));   // recule si l'aperçu est étroit
   if (showGlider) { prev.cam.position.set(0, 2.4, 10 * fit); prev.cam.lookAt(0, 1.9, 0); }
   else { prev.cam.position.set(0, 1.5, 7.8 * fit); prev.cam.lookAt(0, 1.0, 0); }
@@ -7269,13 +7489,15 @@ function renderLocker() {
 // --- BOUTIQUE (rotation quotidienne identique pour tout le monde ce jour-là)
 function shopRotation() {
   const r = mulberry32(hashStr('boutique' + dayKey()));
-  const pool = COSMETICS.filter(c => !c.free && !c.season).map(c => [r(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const all = COSMETICS.filter(c => !c.free && !c.season).map(c => [r(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const mythic = all.filter(c => c.rarity === 5).slice(0, 4);
+  const pool = all.filter(c => c.rarity < 5);
   const featured = pool.filter(c => c.rarity >= 3).slice(0, 2);
   const rest = pool.filter(c => !featured.includes(c));
   const pickSlot = (slot, n) => rest.filter(c => c.slot === slot).slice(0, n);
   const fixed = [...pickSlot('tool', 3), ...pickSlot('glider', 3)];
   const daily = [...fixed, ...rest.filter(c => !fixed.includes(c))].slice(0, 12);
-  return { featured, daily };
+  return { featured, daily, mythic };
 }
 function untilMidnight() {
   const n = new Date(), m = new Date(n); m.setHours(24, 0, 0, 0);
@@ -7283,7 +7505,8 @@ function untilMidnight() {
   return `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')} min`;
 }
 function renderShop() {
-  const { featured, daily } = shopRotation();
+  const { featured, daily, mythic } = shopRotation();
+  $('shopMythic').innerHTML = mythic.map(it => itemCard(it, { shop: true, sel: shopSel === it.id })).join('');
   $('shopTimer').textContent = `Nouveaux objets dans ${untilMidnight()}`;
   $('shopFeatured').innerHTML = featured.map(it => itemCard(it, { shop: true, big: true, sel: shopSel === it.id })).join('');
   $('shopDaily').innerHTML = daily.map(it => itemCard(it, { shop: true, sel: shopSel === it.id })).join('');
