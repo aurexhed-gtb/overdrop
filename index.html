@@ -269,6 +269,8 @@
   .slot.wrench .ico { width: 54px; height: 54px; }
   #coreInfo { position: absolute; left: 50%; top: 32%; transform: translateX(-50%); font-size: 20px; font-weight: 900; color: #7ff7ff; text-shadow: 0 2px 8px #000; text-align: center; }
   #coreInfo small { display: block; font-size: 13px; color: #fff; font-weight: 500; }
+  #coreInfo .kobar { width: 260px; height: 10px; margin: 6px auto; background: rgba(0,0,0,0.55); border-radius: 5px; overflow: hidden; }
+  #coreInfo .kobar div { height: 100%; background: linear-gradient(90deg,#ff4a3a,#ff9a6a); }
   /* arène */
   #arenaScore { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: stretch; }
   #arenaScore .asT { background: rgba(95,243,255,0.2); border: 1px solid rgba(95,243,255,0.5); border-radius: 8px; padding: 6px 10px; font-size: 11px; font-weight: 900; letter-spacing: 1px; display: flex; align-items: center; }
@@ -2559,13 +2561,19 @@ function startChannel(e, kind, obj, time) {
 function updateChannel(e, dt) {
   const c = e.channel;
   if (!c) return;
-  if (Math.hypot(e.pos.x - c.x, e.pos.z - c.z) > 1.3 || !isPowered(c.obj.zone)) {
+  if (c.kind === 'revive' && (!c.obj.target.alive || !c.obj.target.ko || Math.hypot(e.pos.x - c.x, e.pos.z - c.z) > 1.3)) {
+    e.channel = null;
+    if (e === player && c.obj.target.alive && c.obj.target.ko) flashCenter('Réanimation interrompue');
+    return;
+  }
+  if (c.kind !== 'revive' && (Math.hypot(e.pos.x - c.x, e.pos.z - c.z) > 1.3 || !isPowered(c.obj.zone))) {
     e.channel = null;
     if (e === player) flashCenter(isPowered(c.obj.zone) ? 'Action interrompue' : 'Plus de courant !');
     return;
   }
   if ((c.t -= dt) > 0) return;
   e.channel = null;
+  if (c.kind === 'revive') { reviveAlly(c.obj.target, e); return; }
   if (c.kind === 'terminal') {
     c.obj.readyAt = gameTime + 60;
     reveal.until = gameTime + 12; reveal.x = c.obj.pos.x; reveal.z = c.obj.pos.z; reveal.r = 170;
@@ -2703,8 +2711,8 @@ function buildComposer() {
     const rt = new THREE.WebGLRenderTarget(16, 16, { type: float ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 });
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.45, 0.95);
-    bloomPass.highPassUniforms.smoothWidth.value = 0.25;
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.45, 1.1);
+    bloomPass.highPassUniforms.smoothWidth.value = 0.15;
     const setSz = bloomPass.setSize.bind(bloomPass);
     bloomPass.setSize = (w, h) => setSz(Math.max(64, Math.round(w * GFX.bloomScale)), Math.max(64, Math.round(h * GFX.bloomScale)));
     composer.addPass(bloomPass);
@@ -2993,7 +3001,7 @@ function seaMaterial() {
         vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02; R = normalize(R);
         col = mix(col, skyBase(R), fres);
         float sd = max(dot(R, uSunDir), 0.0);
-        col += uSunCol * (pow(sd, 380.0) * 7.0 + pow(sd, 36.0) * 0.22) * uSunVis;
+        col += uSunCol * (pow(sd, 700.0) * 2.6 + pow(sd, 40.0) * 0.12) * uSunVis;
         float fn = gNoise(p * 0.55 + vec2(t * 0.15, -t * 0.1));
         float band = sin(depth * 6.5 - t * 1.7 + fn * 5.0) * 0.5 + 0.5;
         float foam = smoothstep(0.72, 0.96, band) * (1.0 - smoothstep(0.15, 1.1, depth)) * 0.85;
@@ -3033,7 +3041,7 @@ function flowWaterMaterial(speed, foamAmt, alpha = 0.85) {
         float fres = 0.05 + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
         vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02; R = normalize(R);
         col = mix(col, skyBase(R), fres);
-        col += uSunCol * pow(max(dot(R, uSunDir), 0.0), 200.0) * 4.0 * uSunVis;
+        col += uSunCol * pow(max(dot(R, uSunDir), 0.0), 400.0) * 1.8 * uSunVis;
         float streak = smoothstep(0.6, 0.88, gNoise(vec2(vUv.x * 9.0, vUv.y * 1.1 + t * uSpeed * 1.3)));
         float ef = 1.0 - smoothstep(0.0, 0.13, edge + (gNoise(vec2(vUv.y * 3.0 + t * uSpeed, vUv.x * 4.0)) - 0.5) * 0.08);
         float foam = clamp(streak * 0.55 * uFoamAmt + ef * 0.8, 0.0, 1.0);
@@ -3367,7 +3375,7 @@ function grassFillTile(tx, tz, slot) {
     if (!GRASS_HEX.has(hex)) continue;
     if (waterLevelAt(x, z) > CONFIG.WATER + 0.01 || boreHidesTri(x, z, h) || pointBlocked(x, h + 0.25, z, 0.15)) continue;
     terrainVertexColor(x, z, h, ny, c);
-    if (fl < 0.035) c.setHex(fl < 0.015 ? 0xfff2a0 : fl < 0.025 ? 0xffffff : 0xffc0e0);
+    if (fl < 0.018) c.setHex(fl < 0.008 ? 0xe8d070 : fl < 0.013 ? 0xd8d8d0 : 0xe0a0c0);
     P[o] = x; P[o + 1] = h - 0.04; P[o + 2] = z; P[o + 3] = sc;
     C[o] = c.r; C[o + 1] = c.g; C[o + 2] = c.b; C[o + 3] = rot;
   }
@@ -3665,9 +3673,9 @@ function fxMuzzle(a, b) {
   if (fxNear(a, 60)) fxFlash(a, 90, 0.06, 0xffc070);
 }
 function fxImpact(p, kind) {
-  if (!fxNear(p, 160)) return;
-  const n = kind === 'bot' ? 9 : 5;
-  const col = kind === 'bot' ? [2.2, 3.6, 4.5] : [4, 2.6, 1];
+  if (!fxNear(p, kind === 'bot' ? 120 : 70)) return;
+  const n = kind === 'bot' ? 8 : 3;
+  const col = kind === 'bot' ? [2.2, 3.6, 4.5] : [2.2, 1.5, 0.7];
   for (let i = 0; i < n; i++) { const v = rnd3(3 + Math.random() * 7); FX.beams.spark(p.x, p.y, p.z, v.x, v.y + 1.5, v.z, 0.18 + Math.random() * 0.22, col[0], col[1], col[2], 0.022, 14); }
   if (kind === 'bot') FX.glow.spawn(p.x, p.y, p.z, 0, 0, 0, 0.08, 0.3, 0.9, 1.5, 3, 4, 1, 0, 0);
   else {
@@ -4967,6 +4975,16 @@ function updateModel(e, dt) {
   if (e.swingT > 0) e.swingT -= dt;
   for (const sp of M.spins) sp.rotation.y += dt * (sp.userData.spd || 14);
   const hs = Math.hypot(e.vel.x, e.vel.z);
+  M.inner.position.y = 0;
+  if (e.ko) {                         // à terre : allongé, on rampe sur les coudes
+    M.gun.visible = false; M.gunType = '__ko';
+    M.inner.rotation.x = -1.3; M.inner.position.y = 0.3; M.inner.scale.y = 1;
+    e.phase += dt * (hs > 0.2 ? 6 : 1.5);
+    M.armL.rotation.set(2.7 + Math.sin(e.phase) * 0.45, 0, 0.25); M.armR.rotation.set(2.7 - Math.sin(e.phase) * 0.45, 0, -0.25);
+    M.legL.rotation.x = Math.sin(e.phase) * 0.25; M.legR.rotation.x = -Math.sin(e.phase) * 0.25;
+    M.head.rotation.x = -0.9;
+    return;
+  }
   if (e.mode === 'fall') {
     M.armL.rotation.set(0, 0, 1.3); M.armR.rotation.set(0, 0, -1.3);
     M.legL.rotation.x = 0.2; M.legR.rotation.x = -0.2;
@@ -5191,6 +5209,12 @@ function applyDamage(t, dmg, attacker, weaponName, head, storm = false) {
     if (attacker === player) hitFeedback(t, dmg, head);
     return;
   }
+  if (t.ko) {                           // à terre : chaque dégât entame la jauge de survie
+    t.koHp -= dmg; if (attacker && attacker !== t) { t.koBy = attacker; t.koWn = weaponName; }
+    if (attacker === player && t !== player && !storm) { showDamageNumber(t, dmg, head, false); playSound('hit', 0.8); }
+    if (t.koHp <= 0) koFinish(t);
+    return;
+  }
   let shieldHit = false;
   let rest = dmg;
   if (!storm && t.shield > 0) { const s = Math.min(t.shield, rest); t.shield -= s; rest -= s; shieldHit = true; }
@@ -5203,11 +5227,50 @@ function applyDamage(t, dmg, attacker, weaponName, head, storm = false) {
   }
   if (t === player) { vignetteT = 0.35; }
   if (t.ai && attacker && attacker !== t) { t.ai.threat = attacker; t.ai.threatT = gameTime; if (t.hp > 0 && Math.random() < 0.35) botBuildWall(t, attacker); }
-  if (t.hp <= 0) eliminate(t, attacker, weaponName, storm);
+  if (t.hp <= 0) { if (canKO(t)) goKO(t, attacker, weaponName); else eliminate(t, attacker, weaponName, storm); }
 }
-const DEATH_TEXT = { 'chute': 'est tombé de l\'arène', 'déconnexion': 'a quitté la partie', 'tempête': 'a été emporté par la tempête', 'train': 'a été percuté par le train', 'métal en fusion': 'est tombé dans le métal en fusion' };
+// --- À TERRE (en équipe) : au lieu d'être éliminé, on rampe ; un coéquipier peut nous réanimer
+const KO_BLEED = 4;                    // points de survie perdus par seconde (100 → ~25 s)
+const allyStanding = t => entities.some(e => e !== t && e.human && e.alive && !e.ko && e.mode !== 'ship');
+const canKO = t => online() && NET.team && !isArena() && t.human && !t.ko && allyStanding(t);
+function goKO(t, attacker, wn) {
+  t.ko = true; t.hp = 1; t.shield = 0; t.koHp = 100;
+  t.koBy = attacker && attacker !== t ? attacker : null; t.koWn = wn;
+  t.buildMode = false; t.channel = null; t.healT = 0; t.reloadT = 0; t.aiming = false;
+  if (t === player) { flashCenter('À TERRE ! Rampe vers ton coéquipier : il peut te réanimer'); vignetteT = 1; aimToggled = false; }
+  addFeed(`${t.koBy ? t.koBy.name : 'La tempête'} a mis ${t.name} à terre`, t === player);
+  if (isClient() && t === player) netSend({ t: 'ko', by: t.koBy ? t.koBy.id : -1 });
+  else if (isHost()) netBroadcast({ t: 'kofeed', id: t.id, by: t.koBy ? t.koBy.id : -1 });
+}
+function koFinish(t) {
+  if (!t.ko) return;
+  t.ko = false;
+  eliminate(t, t.koBy, t.koWn || 'à terre', false);
+}
+function koTick(t, dt) {
+  t.koHp -= KO_BLEED * dt;
+  if (t.koHp <= 0 || !allyStanding(t)) koFinish(t);
+}
+function reviveSelf(by) {
+  const e = player;
+  if (!e || !e.alive || !e.ko) return;
+  e.ko = false; e.hp = 30; e.koHp = 0;
+  flashCenter(`${by ? by.name + ' t\'a' : 'Tu as été'} réanimé !`);
+  playSound('chest', 0.8);
+  addPuff(_v.copy(e.pos).add(_v2.set(0, 1, 0)), 0x7ff7ff, 1.4, 0.6);
+}
+function reviveAlly(target, by) {
+  if (!target || !target.alive || !target.ko) return;
+  if (target === player) { reviveSelf(by); return; }
+  if (isClient()) netSend({ t: 'rev', id: target.id });
+  else if (isHost() && target.remote) { const c = NET.conns.get(target.remote); if (c) c.conn.send({ t: 'rev', id: target.id, by: by ? by.id : -1 }); }
+  target.ko = false; target.hp = 30;     // affichage immédiat, la vraie valeur arrive avec le réseau
+  addFeed(`${by ? by.name : 'Un coéquipier'} a réanimé ${target.name}`, by === player);
+}
+const DEATH_TEXT = { 'à terre': 'n\'a pas été réanimé à temps', 'chute': 'est tombé de l\'arène', 'déconnexion': 'a quitté la partie', 'tempête': 'a été emporté par la tempête', 'train': 'a été percuté par le train', 'métal en fusion': 'est tombé dans le métal en fusion' };
 function aliveCount() { let n = 0; for (const e of entities) if (e.alive) n++; return n; }
 function eliminate(t, killer, weaponName, storm) {
+  t.ko = false;
   t.placement = aliveCount();
   t.alive = false; t.hp = 0; t.shield = 0;
   t.model.root.visible = false;
@@ -6380,6 +6443,14 @@ function updatePlayer(dt) {
     if (len > 0) e.yaw = lerpAngle(e.yaw, Math.atan2(-wx, -wz), 1 - Math.exp(-6 * dt));
     return;
   }
+  if (e.ko) {                          // à terre : on rampe, rien d'autre
+    e.aiming = false; e.crouch = true; e.h = CONFIG.CROUCH_H; e.sprint = false; e.buildMode = false; e.moving = len > 0; e.channel = null;
+    moveGround(e, wx, wz, 1.8, false, dt);
+    if (len > 0) e.yaw = lerpAngle(e.yaw, Math.atan2(-wx, -wz), 1 - Math.exp(-8 * dt));
+    koTick(e, dt);
+    clickQueued = false;
+    return;
+  }
   e.aiming = aimOn() && !!currentWeapon(e);
   if (e.mode === 'zip') {
     e.crouch = false; e.h = CONFIG.PLAYER_H; e.sprint = false; e.moving = true;
@@ -6438,6 +6509,7 @@ function interact() {
   if (!e.alive || e.mode !== 'ground') return;
   const t = findInteractable();
   if (!t) return;
+  if (t.revive) { startChannel(e, 'revive', { zone: null, target: t.revive, pos: t.revive.pos }, 4); return; }
   if (t.chest) { openChest(t.chest, e); return; }
   if (t.zip) { attachZip(e, t.zip); return; }
   if (t.terminal || t.repair) {
@@ -6550,6 +6622,8 @@ function autoPickupAmmo(e) {
 }
 function findInteractable() {
   const e = player;
+  if (e.ko) return null;
+  for (const a of allies()) if (a.alive && a.ko && Math.hypot(a.pos.x - e.pos.x, (a.pos.y - e.pos.y) * 0.5, a.pos.z - e.pos.z) < 2.6) return { revive: a };
   let best = null, bd = 2.4;
   for (const c of chests) {
     if (c.opened) continue;
@@ -6921,7 +6995,8 @@ function updateHUD() {
     const M = MATS[e.buildMat];
     $('bbMat').innerHTML = `<span style="color:${M.icon}">${M.name}</span> · ${e[e.buildMat]}<small>${kl('mat')} / clic droit : changer</small>`;
   }
-  if (core.active) { $('coreInfo').classList.remove('hidden'); $('coreInfo').innerHTML = `NOYAU · ${Math.max(0, core.t).toFixed(1)} s<small>ZQSD + souris pour voler · Espace / Ctrl pour monter / descendre · touche un robot ◆</small>`; }
+  if (e.ko && e.alive) { $('coreInfo').classList.remove('hidden'); $('coreInfo').innerHTML = `<span style="color:#ff6a5a">À TERRE</span> · survie ${Math.max(0, Math.ceil(e.koHp))} %<div class="kobar"><div style="width:${Math.max(0, e.koHp)}%"></div></div><small>Rampe jusqu'à ton coéquipier : il doit rester 4 s à côté de toi (touche ${kl('interact')})</small>`; }
+  else if (core.active) { $('coreInfo').classList.remove('hidden'); $('coreInfo').innerHTML = `NOYAU · ${Math.max(0, core.t).toFixed(1)} s<small>ZQSD + souris pour voler · Espace / Ctrl pour monter / descendre · touche un robot ◆</small>`; }
   else $('coreInfo').classList.add('hidden');
   if (key !== hudCache) {
     hudCache = key;
@@ -6946,7 +7021,7 @@ function updateHUD() {
   // progression recharge / soin
   if (e.channel) {
     $('progress').classList.remove('hidden');
-    $('progressLabel').textContent = e.channel.kind === 'terminal' ? 'Piratage du terminal…' : 'Réparation du bouclier…';
+    $('progressLabel').textContent = e.channel.kind === 'revive' ? `Réanimation de ${e.channel.obj.target.name}…` : e.channel.kind === 'terminal' ? 'Piratage du terminal…' : 'Réparation du bouclier…';
     $('progressFill').style.width = (100 * (1 - e.channel.t / e.channel.total)) + '%';
   } else if (e.reloadT > 0 || e.healT > 0) {
     $('progress').classList.remove('hidden');
@@ -6972,7 +7047,8 @@ function updateHUD() {
   if (player.alive && player.mode === 'zip') { $('prompt').classList.remove('hidden'); $('prompt').innerHTML = '<kbd>Espace</kbd> Lâcher la tyrolienne'; }
   else if (t) {
     $('prompt').classList.remove('hidden');
-    if (t.zip) $('prompt').innerHTML = '<kbd>E</kbd> Prendre la tyrolienne';
+    if (t.revive) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Réanimer <span style="color:#5ff3ff">${t.revive.name.replace(/</g, '&lt;')}</span> (4 s, reste à côté)`;
+    else if (t.zip) $('prompt').innerHTML = '<kbd>E</kbd> Prendre la tyrolienne';
     else if (t.terminal) $('prompt').innerHTML = `<kbd>E</kbd> Pirater le terminal (révèle les robots proches)${gameTime < t.terminal.readyAt ? ' · recharge' : ''}`;
     else if (t.repair) $('prompt').innerHTML = `<kbd>E</kbd> Station de réparation (+30 bouclier)${gameTime < t.repair.readyAt ? ' · recharge' : ''}`;
     else if (t.chest) $('prompt').innerHTML = '<kbd>E</kbd> ' + ({ chest: 'Ouvrir le coffre', crate: 'Casser la caisse', ammo: 'Ouvrir la boîte de munitions' })[t.chest.kind];
@@ -7672,7 +7748,7 @@ function netBroadcast(o, except) { for (const [id, c] of NET.conns) if (id !== e
 // ---------- état compact d'une entité : [id, x, y, z, yaw, vx, vy, vz, mode, flags, arme, visée, vivant]
 function entFlags(e) {
   return (e.crouch ? 1 : 0) | (e.aiming ? 2 : 0) | (e.sprint ? 4 : 0) | (e.buildMode ? 8 : 0) | (e.healT > 0 ? 16 : 0) | (e.reloadT > 0 ? 32 : 0)
-    | (e.swimming ? 64 : 0) | (e.onGround ? 128 : 0) | (e.swingT > 0 ? 256 : 0) | (e.moving ? 512 : 0);
+    | (e.swimming ? 64 : 0) | (e.onGround ? 128 : 0) | (e.swingT > 0 ? 256 : 0) | (e.moving ? 512 : 0) | (e.ko ? 1024 : 0);
 }
 function wcodeOf(e) {
   if (e.buildMode) return -2;
@@ -7691,7 +7767,7 @@ function applyEnt(e, a, synthWeapon) {
   if (mode !== e.mode) { if (e.mode === 'ship' && mode !== 'ship') e.model.root.visible = true; if (mode === 'ground' && !e.landedAt) e.landedAt = gameTime; e.mode = mode; }
   const f = a[9];
   e.crouch = !!(f & 1); e.aiming = !!(f & 2); e.sprint = !!(f & 4); e.buildMode = !!(f & 8);
-  e.healT = f & 16 ? 0.5 : 0; e.reloadT = f & 32 ? 0.5 : 0; e.swimming = !!(f & 64); e.onGround = !!(f & 128); e.moving = !!(f & 512);
+  e.healT = f & 16 ? 0.5 : 0; e.reloadT = f & 32 ? 0.5 : 0; e.swimming = !!(f & 64); e.onGround = !!(f & 128); e.moving = !!(f & 512); e.ko = !!(f & 1024);
   if ((f & 256) && e.swingT <= 0) e.swingT = SWING_T;
   e.h = e.crouch ? CONFIG.CROUCH_H : CONFIG.PLAYER_H;
   e.aimPitch = a[11];
@@ -7827,7 +7903,7 @@ function hostOnData(rec, m) {
     case 'st':
       if (!e || !e.alive) return;
       applyEnt(e, m.e, false);
-      e.sel = m.sel; e.hp = m.hp; e.shield = m.sh;
+      e.sel = m.sel; e.hp = m.hp; e.shield = m.sh; e.ko = m.kh >= 0; if (m.kh >= 0) e.koHp = m.kh;
       if (m.shots) for (const s of m.shots) { e.lastShotT = gameTime; netFx(e, s[0], s.slice(1, 4), s.slice(4, 7)); }
       return;
     case 'inv': if (e) { e.inv = m.inv.map(unpackItem); e.ammo = m.ammo; } return;
@@ -7850,6 +7926,15 @@ function hostOnData(rec, m) {
     }
     case 'drop': if (e) spawnPickup(unpackItem(m.it), m.p[0], m.p[1], m.p[2]); return;
     case 'rk': if (e) { e.lastShotT = gameTime; spawnRocket(e, new THREE.Vector3(...m.f), new THREE.Vector3(...m.d), m.dmg, m.r); } return;
+    case 'ko': if (e) { e.ko = true; e.koHp = 100; addFeed(`${m.by >= 0 && entities[m.by] ? entities[m.by].name : 'La tempête'} a mis ${e.name} à terre`); netBroadcast({ t: 'kofeed', id: e.id, by: m.by }, rec.conn.id); } return;
+    case 'rev': {
+      const tg = entities[m.id];
+      if (!tg || !tg.alive || !tg.ko) return;
+      if (tg === player) reviveSelf(e);
+      else if (tg.remote) { const c = NET.conns.get(tg.remote); if (c) c.conn.send({ t: 'rev', id: tg.id, by: e ? e.id : -1 }); tg.ko = false; }
+      if (e) addFeed(`${e.name} a réanimé ${tg.name}`);
+      return;
+    }
     case 'revive':
       if (!e || !isArena()) return;
       if (m.p) e.pos.set(m.p[0], m.p[1], m.p[2]);
@@ -7905,7 +7990,7 @@ function netHostTick(dt) {
   const snap = { t: 'snap', time: r2(gameTime),
     s: [r2(storm.cur.x), r2(storm.cur.z), r2(storm.cur.r), r2(storm.next.x), r2(storm.next.z), r2(storm.next.r), r2(storm.timer), storm.shrinking ? 1 : 0, storm.phase, storm.dps],
     sh: r2(ship.t), tr: train.theta, pw: [power.zone, power.global ? 1 : 0, r2(power.until)],
-    hu: entities.filter(e => e.human).map(e => [e.id, Math.round(e.hp), Math.round(e.shield)]) };
+    hu: entities.filter(e => e.human).map(e => [e.id, Math.round(e.hp), Math.round(e.shield), e.ko ? Math.round(e.koHp) : -1]) };
   const fx = NET.fx; NET.fx = [];
   for (const c of NET.conns.values()) {
     if (!c.name) continue;
@@ -7945,6 +8030,8 @@ function clientOnData(m) {
     case 'rk': { const o = entities[m.id]; spawnRocket(o || null, new THREE.Vector3(...m.f), new THREE.Vector3(...m.d), 0, m.r, true); return; }
     case 'feed': addFeed(m.txt, !!(player && m.txt.includes(player.name))); return;
     case 'hurt': if (player && player.alive) applyDamage(player, m.d, m.by >= 0 ? entities[m.by] : null, m.wn, m.h, !!m.s); return;
+    case 'rev': if (player && m.id === player.id) { reviveSelf(m.by >= 0 ? entities[m.by] : null); } return;
+    case 'kofeed': { const t = entities[m.id]; if (t && t !== player) { t.ko = true; t.koHp = 100; addFeed(`${m.by >= 0 && entities[m.by] ? entities[m.by].name : 'La tempête'} a mis ${t.name} à terre`); } return; }
     case 'kill': {
       const t = entities[m.id];
       if (t && t.alive && t !== player) eliminate(t, m.k >= 0 ? entities[m.k] : null, m.wn, !!m.s);
@@ -7972,7 +8059,7 @@ function clientSnap(m) {
     if (!a[12] && e.alive && !e.netDeadT) e.netDeadT = performance.now();
     if (e.alive) applyEnt(e, a, true);
   }
-  if (m.hu) for (const [id, hp, sh] of m.hu) { const e = entities[id]; if (e && e !== player) { e.hp = hp; e.shield = sh; } }
+  if (m.hu) for (const [id, hp, sh, kh] of m.hu) { const e = entities[id]; if (e && e !== player) { e.hp = hp; e.shield = sh; e.ko = kh >= 0; if (kh >= 0) e.koHp = kh; } }
   const s = m.s;
   const wasShrinking = storm.shrinking;
   storm.cur = { x: s[0], z: s[1], r: s[2] }; storm.next = { x: s[3], z: s[4], r: s[5] }; storm.timer = s[6]; storm.shrinking = !!s[7]; storm.phase = s[8]; storm.dps = s[9];
@@ -8009,7 +8096,7 @@ function netClientTick(dt) {
   if (NET.sendT < 1 / 15 || !player) return;
   NET.sendT = 0;
   if (player.alive) {
-    const msg = { t: 'st', e: packEnt(player), sel: player.sel, hp: Math.round(player.hp), sh: Math.round(player.shield) };
+    const msg = { t: 'st', e: packEnt(player), sel: player.sel, hp: Math.round(player.hp), sh: Math.round(player.shield), kh: player.ko ? Math.round(player.koHp) : -1 };
     if (NET.myShots.length) { msg.shots = NET.myShots.slice(0, 20); NET.myShots = []; }
     netSend(msg);
     const inv = JSON.stringify([player.inv.map(packItem), player.ammo]);
@@ -8035,11 +8122,16 @@ function drawTag(e, dist) {
   g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.strokeText(e.name, 160, 26);
   g.fillStyle = e.tag.color; g.fillText(e.name, 160, 26);
   g.font = 'bold 22px system-ui, sans-serif';
-  g.strokeText(`${Math.round(dist)} m`, 160, 58); g.fillStyle = '#ffffff'; g.fillText(`${Math.round(dist)} m`, 160, 58);
+  if (!e.ko) { g.strokeText(`${Math.round(dist)} m`, 160, 58); g.fillStyle = '#ffffff'; g.fillText(`${Math.round(dist)} m`, 160, 58); }
   const w = 200, x0 = 60;
   g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x0, 74, w, 14);
-  g.fillStyle = '#7bdc4a'; g.fillRect(x0 + 2, 76, (w - 4) * Math.max(0, e.hp) / 100, 5);
-  g.fillStyle = '#55b8ff'; g.fillRect(x0 + 2, 83, (w - 4) * Math.max(0, e.shield) / 100, 4);
+  if (e.ko) {
+    g.fillStyle = '#ff4a3a'; g.fillRect(x0 + 2, 76, (w - 4) * Math.max(0, e.koHp || 0) / 100, 10);
+    g.font = 'bold 20px system-ui, sans-serif'; g.strokeText('À TERRE · RÉANIME-MOI', 160, 58); g.fillStyle = '#ff6a5a'; g.fillText('À TERRE · RÉANIME-MOI', 160, 58);
+  } else {
+    g.fillStyle = '#7bdc4a'; g.fillRect(x0 + 2, 76, (w - 4) * Math.max(0, e.hp) / 100, 5);
+    g.fillStyle = '#55b8ff'; g.fillRect(x0 + 2, 83, (w - 4) * Math.max(0, e.shield) / 100, 4);
+  }
   tex.needsUpdate = true;
 }
 let teamKey = '';
@@ -8051,15 +8143,18 @@ function updateTeam(dt) {
     if (!show) continue;
     e.tag.sp.position.set(e.pos.x, e.pos.y + (e.crouch ? 2.2 : 2.7), e.pos.z);
     if ((e.tag.t -= dt) <= 0) { e.tag.t = 0.25; drawTag(e, camera.position.distanceTo(e.pos)); }
+    e.tag.sp.position.y = e.pos.y + (e.ko ? 1.3 : e.crouch ? 2.2 : 2.7);
   }
   // panneau en haut à gauche
   const list = allies();
   const ref = player.mode === 'ship' ? ship.pos : player.pos;
-  const key = list.map(e => [e.id, e.alive, Math.round(e.hp), Math.round(e.shield), Math.round(e.pos.distanceTo(ref) / 5)].join()).join('|');
+  const key = list.map(e => [e.id, e.alive, e.ko, Math.round(e.koHp || 0), Math.round(e.hp), Math.round(e.shield), Math.round(e.pos.distanceTo(ref) / 5)].join()).join('|');
   if (key === teamKey) return;
   teamKey = key;
   $('teamPanel').innerHTML = list.map(e => {
     const d = e.mode === 'ship' ? 'à bord' : `${Math.round(e.pos.distanceTo(ref))} m`;
+    if (e.alive && e.ko) return `<div class="mate"><div class="mn">${e.name.replace(/</g, '&lt;')}<small style="color:#ff6a5a">À TERRE · ${d}</small></div>
+      <div class="mb"><div style="width:${Math.max(0, e.koHp || 0)}%;background:#ff4a3a"></div></div></div>`;
     return `<div class="mate${e.alive ? '' : ' dead'}"><div class="mn">${e.name.replace(/</g, '&lt;')}<small>${e.alive ? d : 'éliminé'}</small></div>
       <div class="mb"><div style="width:${e.alive ? Math.max(0, e.shield) : 0}%;background:#55b8ff"></div></div>
       <div class="mb"><div style="width:${e.alive ? Math.max(0, e.hp) : 0}%;background:#7bdc4a"></div></div></div>`;
@@ -8478,6 +8573,7 @@ function cycleMat() {
 }
 function doAction(a) {
   const p = player;
+  if (p && p.ko && !['map', 'help', 'inventory'].includes(a)) return;
   if (a === 'fire') { clickQueued = true; return; }
   if (a === 'aim') { if (p && p.buildMode) cycleMat(); else if (settings.aimToggle) aimToggled = !aimToggled; return; }
   switch (a) {
