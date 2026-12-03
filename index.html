@@ -1382,7 +1382,8 @@ function boreHidesTri(mx, mz, mh) {
     if (a < -1 || a > b.len + 1 || Math.abs(l) > b.halfW + 3) continue;
     if (!roofAt(b, a)) continue;
     const f = boreFloor(b, clamp01(a / b.len));
-    if (mh > f - 1.5 && mh < f + b.height + 0.8) return true;
+    // salle non creusée (parking) : le sol au-dessus du plafond reste, sinon on voit la mer à travers
+    if (mh > f - 1.5 && mh < f + b.height + (b.noCarve ? 0 : 0.8)) return true;
   }
   return false;
 }
