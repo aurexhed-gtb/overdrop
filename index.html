@@ -621,6 +621,7 @@ const POIS = [
   { name: 'La Centrale',             type: 'centrale',x: 340,  z: -30,  r: 65 },
   { name: 'La Forge',                type: 'forge',   x: -330, z: 60,   r: 60 },
   { name: 'Le Cargo échoué',         type: 'cargo',   x: 0,    z: 0,    r: 0, zr: 45 },
+  { name: 'Soucoupe Écrasée',        type: 'ovni',    x: -90,  z: -140, r: 96, zr: 84, lz: 64 },
 ];
 let seed, rng, lootRng, noiseA, noiseB, noiseC, heights, VN;
 const N = CONFIG.MAP_SIZE / CONFIG.CELL;
@@ -632,6 +633,9 @@ function rawHeight(x, z) {
   const maskSoft = 1 - smoothstep(0.75, 1.05, d), maskCliff = 1 - smoothstep(0.93, 0.965, d);
   const mask = maskSoft + (maskCliff - maskSoft) * cw;
   let h = 16 * cw * smoothstep(0.55, 0.9, d) + 4 + noiseA.fbm(x * 0.006, z * 0.006, 4) * 14 + Math.max(0, noiseA.fbm(x * 0.016 + 9, z * 0.016, 3)) * 5;
+  // plus de relief : collines arrondies + petites bosses
+  h += Math.max(0, noiseB.fbm(x * 0.0095 + 31, z * 0.0095 - 7, 3) + 0.04) * 17 * smoothstep(0.08, 0.3, d);
+  h += noiseB.noise(x * 0.045 - 13, z * 0.045 + 5) * 1.7;
   const md = Math.hypot(x - 300, z + 260);
   h += 85 * Math.exp(-(md * md) / (2 * 95 * 95)) * (0.85 + 0.3 * noiseB.noise(x * 0.03, z * 0.03));
   const hd = Math.hypot(x + 150, z + 40);
@@ -682,6 +686,7 @@ function terrainColorHex(x, z, h, ny) {
     else if (p.type === 'sommet') hex = 0xb8bcc2;
     else if (d < p.r * 0.5) hex = 0xc8ad7a;
   }
+  if (h >= 0.5) { const u = ufoColor(x, z, h); if (u) hex = u; }
   if (h >= 0.5 && ny >= 0.72) {
     const q = canyonQuery(x, z);
     if (q && q.d < CAN_BANK) hex = q.d < CAN_BED ? 0x5a6b5a : 0xcdbb8a;
@@ -692,7 +697,9 @@ function terrainColorHex(x, z, h, ny) {
 function buildTerrain() {
   VN = N + 1;
   heights = new Float32Array(VN * VN);
-  for (const p of POIS) if (p.type !== 'cargo') p.y = p.r ? Math.max(p.type === 'ville' ? 8 : 3, rawHeight(p.x, p.z)) : rawHeight(p.x, p.z);
+  for (const p of POIS) if (p.type !== 'cargo') p.y = p.r ? Math.max(p.type === 'ville' ? 8 : p.type === 'ovni' ? 9 : 3, rawHeight(p.x, p.z)) : rawHeight(p.x, p.z);
+  UFO.p = POIS.find(p => p.type === 'ovni');
+  for (let a = UFO.RC; a < UFO.RC + UFO.TL; a += 14) reservedCircles.push({ x: UFO.p.x + UFO.dx * a, z: UFO.p.z + UFO.dz * a, r: UFO.TW + 6 });
   setupLayout();
   POIS.find(p => p.type === 'cargo').y = 0.8;
   for (let j = 0; j < VN; j++) for (let i = 0; i < VN; i++)
@@ -1062,6 +1069,7 @@ function buildPOIs() {
     else if (p.type === 'centrale') buildCentrale(p);
     else if (p.type === 'forge') buildForge(p);
     else if (p.type === 'cargo') buildCargo(p);
+    else if (p.type === 'ovni') buildUFO(p);
     else if (p.type === 'sommet') buildRadar(p);
     else if (p.type === 'usine') { lamp(p.x - 14, p.y, p.z + 10, p.name); lamp(p.x + 14, p.y, p.z + 10, p.name); addFan(p.x - 18, p.z + 26, p.y); addTerminal(p.x + 20, p.z + 8, p.y, Math.PI); addZip(p.x - 20, p.y + 3.2, p.z + 24, p.x - 10, p.y + 9.3 + 3.2, p.z + 1); }
     else if (p.type === 'village') { lamp(p.x + 6, p.y, p.z + 4, p.name); lamp(p.x - 6, p.y, p.z - 4, p.name); addRepair(p.x + 4, p.z - 6, p.y, 0); addFan(p.x - 8, p.z + 6, p.y); }
@@ -1416,6 +1424,38 @@ function setupLayout() {
   addBore({ name: 'Parking de Néo-Verre', style: 'parking', ax: city.x - 16, az: city.z + 38, bx: city.x + 18, bz: city.z + 38, halfW: 9, height: 4.0, fa: pf, fb: pf, closedA: true, openA: 3.6, closedB: true, noCarve: true, chamber: true });
   setupCanyon();
 }
+// ---------- soucoupe écrasée : cratère d'impact + longue tranchée de glissement
+const UFO = { RC: 60, DEPTH: 5, TL: 105, TW: 12, dx: -0.6, dz: -0.8 };
+function ufoTrench(p, x, z) {             // position dans la tranchée : a = distance le long, l = écart latéral
+  const rx = x - p.x, rz = z - p.z;
+  return [rx * UFO.dx + rz * UFO.dz, -rx * UFO.dz + rz * UFO.dx];
+}
+function ufoCrater(p, x, z, h) {
+  const d = Math.hypot(x - p.x, z - p.z);
+  if (d < UFO.RC) h = Math.min(h, p.y - UFO.DEPTH * (1 - (d / UFO.RC) ** 2));
+  h += 3.2 * Math.exp(-(((d - UFO.RC - 5) / 7) ** 2));          // bourrelet de terre soulevée
+  const [a, l] = ufoTrench(p, x, z), al = Math.abs(l);
+  if (a > UFO.RC - 12 && a < UFO.RC + UFO.TL && al < UFO.TW + 10) {
+    const k = 1 - clamp01((a - UFO.RC) / UFO.TL), fadeIn = smoothstep(UFO.RC - 12, UFO.RC - 2, a);
+    const depth = 3.4 * k * fadeIn * (1 - smoothstep(UFO.TW * 0.45, UFO.TW, al));
+    const berm = 1.6 * k * fadeIn * Math.exp(-(((al - UFO.TW - 1.5) / 3) ** 2));
+    const hb = h;
+    h += berm - depth;
+    if (h < 1.5 && hb >= 1.5) h = 1.5;          // la tranchée ne descend pas sous la mer
+  }
+  return h;
+}
+function ufoColor(x, z, h) {
+  const p = UFO.p; if (!p) return 0;
+  const d = Math.hypot(x - p.x, z - p.z);
+  const nz = noiseC.noise(x * 0.09, z * 0.09);
+  if (d < 52) return 0x9aa3ad;                                    // coque (vue de la carte)
+  if (d < UFO.RC + 1) return nz > 0.15 ? 0x2f2824 : 0x3d332c;      // terre brûlée
+  if (d < UFO.RC + 13) return nz > 0 ? 0x7a5d40 : 0x6b5038;        // terre retournée
+  const [a, l] = ufoTrench(p, x, z), al = Math.abs(l);
+  if (a > UFO.RC - 5 && a < UFO.RC + UFO.TL && al < UFO.TW + 4 - (a - UFO.RC) * 0.04) return al < UFO.TW * 0.5 && nz > -0.2 ? 0x3d332c : 0x6b5038;
+  return 0;
+}
 // relief avant le canyon (utilisé aussi pour placer les ponts)
 function heightFnBase(x, z) {
   let h = rawHeight(x, z);
@@ -1424,6 +1464,7 @@ function heightFnBase(x, z) {
     const d = Math.hypot(x - p.x, z - p.z);
     if (d < p.r) { const w = 1 - smoothstep(p.r * 0.6, p.r, d); h += (p.y - h) * w; }
   }
+  for (const p of POIS) if (p.type === 'ovni') h = ufoCrater(p, x, z, h);
   for (const pd of pads) {
     const d = Math.hypot(x - pd.x, z - pd.z);
     if (d < pd.r) { const w = 1 - smoothstep(pd.r * 0.5, pd.r, d); h += (pd.y - h) * w; }
@@ -1821,6 +1862,289 @@ function buildForge(p) {
   addFan(X - 10, Z + 30, y0); addTerminal(X + 8, Z + 16, y0, Math.PI); addRepair(X - 2, Z + 16, y0, Math.PI);
   addZip(X - 34, groundHeight(X - 34, Z + 14) + 3.2, Z + 14, X - 18, y0 + 12.3 + 3.2, Z + 8);
   lootSpots.push({ x: X - 16, y: y0 + 12.3, z: Z }, { x: X + 14, y: y0 + 12.3, z: Z + 6 });
+}
+// ---------- SOUCOUPE ÉCRASÉE : immense vaisseau visitable (pont inférieur, pont supérieur, toit avec dôme)
+const ammoSpots = [];          // boîtes de munitions garanties
+const ang = (a, b) => Math.abs(((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+// paroi circulaire (segments) ; gaps = [{ a, w, h }] : ouverture d'angle a, largeur w (m), hauteur h (linteau au-dessus, sinon ouverte)
+function ufoRing(cx, cz, R, y0, h, thick, color, gaps = [], collide = true) {
+  const n = Math.max(24, Math.round(2 * Math.PI * R / 2.2)), len = 2 * R * Math.sin(Math.PI / n) + 0.12;
+  for (let i = 0; i < n; i++) {
+    const am = (i + 0.5) / n * Math.PI * 2;
+    const x = cx + Math.cos(am) * R, z = cz + Math.sin(am) * R;
+    const g = gaps.find(gp => ang(am, gp.a) * R < gp.w / 2);
+    if (g) { if (g.h && g.h < h) rbox(x, y0 + g.h + (h - g.h) / 2, z, thick, h - g.h, len, -am, color, collide); continue; }
+    rbox(x, y0 + h / 2, z, thick, h, len, -am, color, collide);
+  }
+}
+// plancher circulaire en bandes (collision) ; rIn = trou central ; holes = rectangles {x0,x1,z0,z1}
+function ufoDisc(cx, cz, R, y, color, rIn = 0, holes = [], thick = 0.3) {
+  const W = 1.5;
+  for (let z0 = -R; z0 < R - 0.01; z0 += W) {
+    const zc = z0 + W / 2, half = Math.sqrt(Math.max(0, R * R - zc * zc));
+    if (half < 0.5) continue;
+    let iv = [[-half, half]];
+    if (rIn > 0 && Math.abs(zc) < rIn) { const hi = Math.sqrt(rIn * rIn - zc * zc); iv = [[-half, -hi], [hi, half]]; }
+    for (const ho of holes) {
+      if (cz + z0 + W <= ho.z0 || cz + z0 >= ho.z1) continue;
+      const a = ho.x0 - cx, b = ho.x1 - cx, out = [];
+      for (const [u, v] of iv) { if (b <= u || a >= v) { out.push([u, v]); continue; } if (a > u) out.push([u, a]); if (b < v) out.push([b, v]); }
+      iv = out;
+    }
+    for (const [u, v] of iv) if (v - u > 0.05) addCollider(cx + u, y - thick, cz + z0, cx + v, y, cz + z0 + W);
+  }
+  // rendu : une seule surface lisse (dessus + dessous) avec les trémies
+  const sh = new THREE.Shape(); sh.absarc(0, 0, R, 0, Math.PI * 2, false);
+  if (rIn > 0) { const h = new THREE.Path(); h.absarc(0, 0, rIn, 0, Math.PI * 2, true); sh.holes.push(h); }
+  for (const ho of holes) {
+    const h = new THREE.Path(), x0 = ho.x0 - cx, x1 = ho.x1 - cx, y0 = -(ho.z0 - cz), y1 = -(ho.z1 - cz);
+    h.moveTo(x0, y0); h.lineTo(x0, y1); h.lineTo(x1, y1); h.lineTo(x1, y0); h.lineTo(x0, y0); sh.holes.push(h);
+  }
+  const top = new THREE.ShapeGeometry(sh, 64).rotateX(-Math.PI / 2);
+  _mq.identity();
+  pushStaticM(top, _mm.compose(_mv.set(cx, y, cz), _mq, _ms.set(1, 1, 1)), color);
+  const bot = new THREE.ShapeGeometry(sh, 64).rotateX(Math.PI / 2);
+  pushStaticM(bot, _mm.compose(_mv.set(cx, y - thick, cz), _mq, _ms.set(1, 1, 1)), 0x50566a);
+}
+function ufoLathe(cx, y, cz, rTop, rBot, h, color, seg = 72, open = true) {
+  const g = new THREE.CylinderGeometry(rTop, rBot, h, seg, 1, open);
+  _mq.identity(); pushStaticM(g, _mm.compose(_mv.set(cx, y + h / 2, cz), _mq, _ms.set(1, 1, 1)), color);
+}
+// même chose avec des ouvertures (angles monde a, demi-largeur angulaire h)
+function ufoLatheGaps(cx, y, cz, rTop, rBot, h, color, gaps) {
+  const gs = gaps.map(g => [g.a - g.h, g.a + g.h]).sort((u, v) => u[0] - v[0]);
+  const base = gs[0][0];
+  const arcs = [];
+  let cur = gs[0][1];
+  for (let i = 1; i <= gs.length; i++) {
+    const next = i < gs.length ? gs[i][0] : base + Math.PI * 2;
+    if (next > cur) arcs.push([cur, next]);
+    if (i < gs.length) cur = Math.max(cur, gs[i][1]);
+  }
+  for (const [a0, a1] of arcs) {
+    const g = new THREE.CylinderGeometry(rTop, rBot, h, Math.max(3, Math.round((a1 - a0) / (Math.PI * 2) * 72)), 1, true, Math.PI / 2 - a1, a1 - a0);
+    _mq.identity(); pushStaticM(g, _mm.compose(_mv.set(cx, y + h / 2, cz), _mq, _ms.set(1, 1, 1)), color);
+  }
+}
+function ufoGlowRing(cx, y, cz, R, tube, color, zone) {
+  const g = new THREE.TorusGeometry(R, tube, 6, 96).rotateX(Math.PI / 2);
+  _mq.identity(); pushGlowM(g, _mm.compose(_mv.set(cx, y, cz), _mq, _ms.set(1, 1, 1)), color, zone);
+}
+// éclat de coque arraché (posé de travers, en partie enterré)
+function ufoShard(x, y, z, w, h, d, rx, ry, rz, color) {
+  _mq.setFromEuler(new THREE.Euler(rx, ry, rz));
+  pushStaticM(GEO.box, _mm.compose(_mv.set(x, y, z), _mq, _ms.set(w, h, d)), color);
+}
+function buildUFO(p) {
+  const R = mulberry32(seed + 7717), zone = p.name, s0 = staticParts.length;
+  const cx = p.x, cz = p.z, y0 = p.y;
+  const yL = y0 - 2.0, yU = yL + 5.5, yR = yU + 5.0;          // pont inférieur, pont supérieur, toit
+  const RL = 46, RU = 36, RD = 15, RF = 50;                   // rayons : pont inf., pont sup., dôme, rebord
+  const HULL = 0xc3cad3, PANEL = 0x8f98a4, DARK = 0x4a4f5c, WALL = 0xa4abc0, FLOOR = 0x737b90, FLOOR2 = 0x7f879c;
+  const CYAN = 0x5ff3ff, GREEN = 0x7dff6a, PINK = 0xff4fd8;
+  const tb = Math.atan2(-UFO.dz, -UFO.dx);                    // l'avant (opposé à la tranchée) : la brèche
+  const P = (a, r) => [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+  p.ufo = { yL, yU, yR, tb };
+
+  // ===== COQUE EXTÉRIEURE =====
+  ufoLathe(cx, yL - 4.2, cz, RL + 1.0, 30, 4.2, DARK, 72, false);       // ventre (en partie enterré)
+  const hatchA = [tb + Math.PI * 0.75, tb - Math.PI * 0.75, tb + Math.PI];
+  const lowGaps = [{ a: tb, h: 5.2 / RL }, ...hatchA.map(a => ({ a, h: 1.5 / RL }))];
+  ufoLatheGaps(cx, yL + 3.2, cz, RL + 1.6, RL + 1.25, yU - 1.2 - yL - 3.2, HULL, hatchA.map(a => ({ a, h: 0.001 })).concat([{ a: tb, h: 5.2 / RL }]));   // flanc (au-dessus des trappes)
+  ufoLatheGaps(cx, yL, cz, RL + 1.25, RL + 1.0, 3.2, HULL, lowGaps);                                                          // flanc (bas, ouvertures)
+  ufoLathe(cx, yU - 1.2, cz, RF + 6, RL + 1.6, 1.0, PANEL);                 // dessous du rebord
+  ufoLathe(cx, yU - 0.2, cz, RF + 1, RF + 6, 0.2, HULL);                    // tranche du rebord
+  ufoLatheGaps(cx, yU + 3.2, cz, RU + 0.9, RU + 0.75, yR - yU - 3.2, HULL, [{ a: tb, h: 0.001 }]);
+  ufoLatheGaps(cx, yU, cz, RU + 0.75, RU + 0.4, 3.2, HULL, [{ a: tb, h: 1.6 / RU }, { a: tb + Math.PI, h: 1.6 / RU }]);   // flanc du pont supérieur, 2 portes
+  ufoLathe(cx, yR, cz, RU - 1.5, RU + 0.9, 0.8, PANEL);                     // chanfrein du toit
+  // bord du rebord (zone non marchable au-delà de 50 m, légère pente)
+  ufoLathe(cx, yU - 0.25, cz, RF + 0.2, RF + 6, 0.25, PANEL);
+  // feux de position : anneau lumineux + hublots
+  ufoGlowRing(cx, yU - 0.75, cz, RF + 5.4, 0.22, CYAN, zone);
+  ufoGlowRing(cx, yR + 0.85, cz, RU - 1.4, 0.16, PINK, zone);
+  for (let i = 0; i < 28; i++) {
+    const a = i / 28 * Math.PI * 2; if (ang(a, tb) < 0.2) continue;
+    const [x, z] = P(a, RL + 1.65);
+    glowBox(x, yL + 3.2, z, 0.12, 0.9, 1.8, i % 2 ? CYAN : 0xb8fffb, zone, -a);
+  }
+  for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; const [x, z] = P(a, RU + 0.95); glowBox(x, yU + 2.6, z, 0.12, 0.8, 2.2, CYAN, zone, -a); }
+  // joints de panneaux sur le rebord et le toit
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2, [x, z] = P(a, (RU + RF) / 2 + 1);
+    rbox(x, yU + 0.02, z, RF - RU + 1, 0.05, 0.18, -a, DARK, false);
+    const [x2, z2] = P(a, (RD + RU) / 2);
+    rbox(x2, yR + 0.02, z2, RU - RD - 2, 0.05, 0.16, -a, DARK, false);
+  }
+
+  // ===== PONT INFÉRIEUR =====
+  ufoDisc(cx, cz, RL, yL, FLOOR);
+  // paroi extérieure : brèche à l'avant, 3 trappes
+  const hatches = hatchA;
+  ufoRing(cx, cz, RL, yL, yU - yL, 0.7, WALL, [{ a: tb, w: 10 }, ...hatches.map(a => ({ a, w: 3, h: 3.2 }))]);
+  // seuils des trappes + rampe de la brèche
+  for (const a of [...hatches, tb]) { const [x, z] = P(a, RL + 1.4); rbox(x, yL - 0.15, z, 2.6, 0.3, a === tb ? 9 : 3, -a, PANEL, true); }
+  // anneau intérieur (salle du réacteur) avec 4 portes
+  const IR = 20;
+  ufoRing(cx, cz, IR, yL, yU - yL, 0.6, WALL, [0, 1, 2, 3].map(k => ({ a: tb + k * Math.PI / 2, w: 3, h: 3.4 })));
+  // 8 cloisons rayonnantes avec une porte chacune
+  for (let k = 0; k < 8; k++) {
+    const a = tb + Math.PI / 8 + k * Math.PI / 4;
+    for (const [r0, r1] of [[IR + 0.3, 31.6], [34.4, RL - 0.3]]) {
+      const [x, z] = P(a, (r0 + r1) / 2);
+      rbox(x, yL + (yU - yL) / 2, z, r1 - r0, yU - yL, 0.5, -a, WALL, true);
+    }
+    const [x, z] = P(a, 33); rbox(x, yL + 3.3 + (yU - yL - 3.3) / 2, z, 2.8, yU - yL - 3.3, 0.5, -a, WALL, true);
+  }
+  // réacteur central
+  cylinder(cx, yL, cz, 5.2, 0.4, DARK);
+  pushGlowM(GEO.cyl, _mm.compose(_mv.set(cx, yL + 0.4 + (yU - yL - 0.4) / 2, cz), _mq.identity(), _ms.set(2.6, yU - yL - 0.4, 2.6)), GREEN, zone);
+  addCollider(cx - 2.6, yL, cz - 2.6, cx + 2.6, yU, cz + 2.6);
+  for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2, [x, z] = P(a, 4.2); rbox(x, yL + 2.8, z, 0.6, 4.4, 0.6, -a, PANEL, true); }
+  ufoGlowRing(cx, yL + 1.2, cz, 4.0, 0.12, GREEN, zone); ufoGlowRing(cx, yU - 1.0, cz, 4.0, 0.12, GREEN, zone);
+  for (let k = 0; k < 4; k++) { const a = tb + Math.PI / 4 + k * Math.PI / 2, [x, z] = P(a, 12); rbox(x, yL + 0.06, z, 13, 0.06, 0.4, -a, 0x2a6b3a, false); }
+  // éclairage du plafond (bandes)
+  for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2 + 0.2, [x, z] = P(a, 39); glowBox(x, yU - 0.35, z, 0.25, 0.12, 4, CYAN, zone, -a); }
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2, [x, z] = P(a, 14); glowBox(x, yU - 0.35, z, 0.25, 0.12, 3, GREEN, zone, -a); }
+  // contenu des 8 salles (k = 0 : la brèche)
+  const roomC = (k, r = 33) => P(tb + k * Math.PI / 4, r);
+  // escaliers vers le pont supérieur (salles 2 et 6), trémies dans le plancher du dessus
+  const upHoles = [];
+  for (const k of [2, 6]) {
+    const [sx, sz] = roomC(k, 28);
+    const run = stairs(sx - 2.9, sz, yL, 'x', 1, yU - yL, 1.6, PANEL);
+    upHoles.push({ x0: sx - 2.9, x1: sx - 2.9 + run + 0.3, z0: sz - 0.95, z1: sz + 0.95 });
+  }
+  // salle 1 : cuves de spécimens
+  for (let i = 0; i < 4; i++) {
+    const [x, z] = P(tb + Math.PI / 4 + (i - 1.5) * 0.11, 41);
+    cylinder(x, yL, z, 1.0, 0.5, DARK); cylinder(x, yL + 3.9, z, 1.0, 0.5, DARK);
+    pushGlowM(GEO.cyl, _mm.compose(_mv.set(x, yL + 2.2, z), _mq.identity(), _ms.set(0.85, 3.4, 0.85)), i % 2 ? CYAN : GREEN, zone);
+    addCollider(x - 0.9, yL, z - 0.9, x + 0.9, yL + 4.4, z + 0.9);
+  }
+  // salle 3 : salle des machines (tuyaux lumineux)
+  for (let i = 0; i < 3; i++) { const [x, z] = P(tb + Math.PI * 0.75 + 0.22, 30 + i * 5); box(x, yL + 1.2, z, 2.2, 2.4, 2.2, DARK); glowBox(x, yL + 2.5, z, 2.3, 0.12, 2.3, PINK, zone); }
+  // salle 4 : capsules de sommeil
+  for (const o of [-0.26, -0.13, 0.13, 0.26]) { const [x, z] = P(tb + Math.PI + o, 41.5); rbox(x, yL + 0.6, z, 1.4, 1.2, 3.2, -(tb + Math.PI), 0x6e7590, true); glowBox(x, yL + 1.25, z, 1.0, 0.08, 2.4, CYAN, zone, -(tb + Math.PI)); }
+  // salle 7 : caisses extraterrestres
+  for (let i = 0; i < 4; i++) { const [x, z] = roomC(7, 36 + (i % 2) * 3); box(x + (i < 2 ? -1.2 : 1.2), yL + 0.7, z, 1.4, 1.4, 1.4, 0x4a4f8a); }
+  // bords déchirés de la brèche : tôles tordues vers l'extérieur
+  for (const s of [-1, 1]) for (let j = 0; j < 3; j++) {
+    const a = tb + s * (5.2 / RL + 0.012), [x, z] = P(a, RL + 1.6 + j * 0.4);
+    ufoShard(x, yL + 1 + j * 1.5, z, 0.2, 1.6 + R(), 1.8 + R(), 0, -a + s * (0.5 + R() * 0.5), (R() - 0.5) * 0.5, j % 2 ? PANEL : HULL);
+  }
+  for (let j = 0; j < 4; j++) { const a = tb + (j - 1.5) * 0.05, [x, z] = P(a, RL + 2 + R()); ufoShard(x, yU - 1.6 - R() * 0.6, z, 0.25, 1.2 + R() * 1.2, 2 + R() * 1.5, (R() - 0.5) * 0.6, -a + Math.PI / 2, 0.5 + R() * 0.4, HULL); }
+  // brèche (salle 0) : plaques arrachées, gravats, étincelles
+  for (let i = 0; i < 7; i++) {
+    const a = tb + (R() - 0.5) * 0.35, r = RL - 2 - R() * 10, [x, z] = P(a, r);
+    ufoShard(x, yL + 0.4 + R() * 0.6, z, 2 + R() * 3, 0.25, 1.5 + R() * 2.5, (R() - 0.5) * 0.9, R() * 6, (R() - 0.5) * 0.9, R() < 0.5 ? HULL : PANEL);
+  }
+  // ===== PONT SUPÉRIEUR =====
+  const [r0x, r0z] = P(tb, 25);
+  const roofHole = { x0: r0x - 2.9, x1: r0x - 2.9 + (Math.round((yR - yU) / 0.34) * 0.36) + 0.3, z0: r0z - 0.95, z1: r0z + 0.95 };
+  ufoDisc(cx, cz, RF + 4, yU, FLOOR2, 0, upHoles);
+  ufoRing(cx, cz, RU, yU, yR - yU, 0.7, WALL, [{ a: tb, w: 3.2, h: 3.2 }, { a: tb + Math.PI, w: 3.2, h: 3.2 }]);
+  ufoRing(cx, cz, RD, yU, yR - yU, 0.6, WALL, [{ a: tb + Math.PI / 2, w: 3, h: 3.4 }, { a: tb - Math.PI / 2, w: 3, h: 3.4 }]);
+  for (let k = 0; k < 4; k++) {
+    const a = tb + Math.PI / 4 + k * Math.PI / 2;
+    for (const [q0, q1] of [[RD + 0.3, 24.3], [26.7, RU - 0.3]]) { const [x, z] = P(a, (q0 + q1) / 2); rbox(x, yU + (yR - yU) / 2, z, q1 - q0, yR - yU, 0.5, -a, WALL, true); }
+    const [x, z] = P(a, 25.5); rbox(x, yU + 3.3 + (yR - yU - 3.3) / 2, z, 2.4, yR - yU - 3.3, 0.5, -a, WALL, true);
+  }
+  stairs(roofHole.x0, r0z, yU, 'x', 1, yR - yU, 1.6, PANEL);
+  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2 + 0.1, [x, z] = P(a, 30); glowBox(x, yR - 0.35, z, 0.25, 0.12, 3.5, CYAN, zone, -a); }
+  // salle de commandement (sous le dôme)
+  pushGlowM(GEO.cyl, _mm.compose(_mv.set(cx, yU + 1.0, cz), _mq.identity(), _ms.set(2.2, 0.15, 2.2)), CYAN, zone);
+  cylinder(cx, yU, cz, 2.4, 0.95, DARK);
+  for (let k = 0; k < 7; k++) {          // consoles en arc
+    const a = tb + Math.PI + (k - 3) * 0.32, [x, z] = P(a, RD - 2.2);
+    rbox(x, yU + 0.55, z, 1.2, 1.1, 2.2, -a, DARK, true);
+  }
+  for (let k = 0; k < 7; k++) { const a = tb + Math.PI + (k - 3) * 0.32, [x, z] = P(a, RD - 2.8); glowBox(x, yU + 1.15, z, 0.1, 0.55, 1.8, k % 3 === 1 ? PINK : CYAN, zone, -a); }
+  { const [x, z] = P(tb + Math.PI, 6); box(x, yU + 0.5, z, 1.4, 1.0, 1.4, 0x6e7590); const [x2, z2] = P(tb + Math.PI, 6.8); rbox(x2, yU + 1.6, z2, 0.3, 1.4, 1.4, -(tb + Math.PI), 0x6e7590, false); }
+  // salles du pont supérieur : laboratoire (0), armurerie (2)
+  for (let i = 0; i < 3; i++) { const [x, z] = P(tb + (i - 1) * 0.2, 32); rbox(x, yU + 0.5, z, 1.2, 1.0, 2.6, -tb, DARK, true); glowBox(x, yU + 1.02, z, 0.9, 0.06, 2.2, GREEN, zone, -tb); }
+  for (let i = 0; i < 4; i++) { const [x, z] = P(tb + Math.PI + (i - 1.5) * 0.15, 33); rbox(x, yU + 1.3, z, 0.6, 2.6, 2.0, -(tb + Math.PI), 0x4a4f8a, true); }
+  // ===== TOIT ET DÔME =====
+  ufoDisc(cx, cz, RU, yR, HULL, RD, [roofHole]);
+  ufoRing(cx, cz, RD, yR, 1.4, 0.5, PANEL, [{ a: tb - 0.5, w: 3 }]);          // muret du dôme, une vitre brisée
+  ufoGlowRing(cx, yR + 1.45, cz, RD, 0.14, CYAN, zone);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(RD, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.3, envMap: envCube, side: THREE.DoubleSide, depthWrite: false }));
+  dome.scale.y = 0.6; dome.position.set(cx, yR + 1.4, cz); dome.renderOrder = 3;
+  scene.add(dome);
+  for (let k = 0; k < 8; k++) {          // nervures du dôme
+    const a = k / 8 * Math.PI * 2;
+    for (let j = 0; j < 6; j++) {
+      const t0 = j / 6 * Math.PI / 2, t1 = (j + 1) / 6 * Math.PI / 2;
+      const ax = Math.cos(a) * RD * Math.cos(t0), ay = yR + 1.4 + RD * 0.6 * Math.sin(t0), az = Math.sin(a) * RD * Math.cos(t0);
+      const bx = Math.cos(a) * RD * Math.cos(t1), by = yR + 1.4 + RD * 0.6 * Math.sin(t1), bz = Math.sin(a) * RD * Math.cos(t1);
+      cable(cx + ax, ay, cz + az, cx + bx, by, cz + bz, 0.2, PANEL);
+    }
+  }
+  cylinder(cx, yR + 1.4 + RD * 0.6 - 0.3, cz, 1.6, 0.8, PANEL, false);
+  glowBox(cx, yR + 1.4 + RD * 0.6 + 0.6, cz, 0.7, 0.7, 0.7, PINK, zone);
+  // antennes (une tordue)
+  for (const [a, h, bent] of [[tb + 2.2, 9, false], [tb - 2.4, 7, true]]) {
+    const [x, z] = P(a, 31);
+    if (!bent) { box(x, yR + h / 2, z, 0.3, h, 0.3, PANEL, false); glowBox(x, yR + h + 0.2, z, 0.5, 0.5, 0.5, 0xff3b3b, zone); }
+    else { box(x, yR + 1.8, z, 0.3, 3.6, 0.3, PANEL, false); cable(x, yR + 3.6, z, x + 3, yR + 5.2, z + 2.5, 0.25, PANEL); }
+  }
+  // ===== IMPACT : débris, éclats plantés dans le sol, morceau de rebord arraché =====
+  for (let i = 0; i < 26; i++) {
+    const a = tb + Math.PI + (R() - 0.5) * 2.2, r = RF + 4 + R() * 30, [x, z] = P(a, r);
+    const g = groundHeight(x, z), big = R() < 0.3;
+    ufoShard(x, g + (big ? 0.8 : 0.3), z, big ? 4 + R() * 4 : 1 + R() * 2, big ? 0.35 : 0.2, big ? 2 + R() * 3 : 0.8 + R() * 1.4, (R() - 0.5) * 1.6, R() * 6.3, (R() - 0.5) * 1.6, R() < 0.6 ? HULL : PANEL);
+  }
+  for (let i = 0; i < 14; i++) {          // le long de la tranchée
+    const a = UFO.RC + 8 + R() * (UFO.TL - 15), l = (R() - 0.5) * UFO.TW * 2.2;
+    const x = cx + UFO.dx * a - UFO.dz * l, z = cz + UFO.dz * a + UFO.dx * l, g = groundHeight(x, z);
+    ufoShard(x, g + 0.4, z, 1.5 + R() * 3, 0.25, 1 + R() * 2, (R() - 0.5) * 1.2, R() * 6.3, (R() - 0.5) * 1.2, R() < 0.5 ? HULL : DARK);
+  }
+  { // grand morceau de rebord planté dans le bourrelet, côté tranchée
+    const [x, z] = P(tb + Math.PI + 0.35, UFO.RC + 3), g = groundHeight(x, z);
+    ufoShard(x, g + 2.6, z, 12, 0.6, 5, 0.25, -(tb + Math.PI + 0.35) + Math.PI / 2, 0.55, HULL);
+    ufoShard(x, g + 2.6, z, 12.2, 0.2, 0.3, 0.25, -(tb + Math.PI + 0.35) + Math.PI / 2, 0.55, DARK);
+    addCollider(x - 5, g - 1, z - 5, x + 5, g + 4.6, z + 5).kind = 'scrap';
+  }
+  // pied d'atterrissage arraché
+  { const [x, z] = P(tb + 1.1, RF + 9), g = groundHeight(x, z); ufoShard(x, g + 1.4, z, 0.8, 4.2, 0.8, 0.9, tb, 0.3, DARK); ufoShard(x + 1.2, g + 0.3, z + 0.6, 2.6, 0.35, 2.6, 0.2, 0.4, 0.15, PANEL); }
+  // fumées noires et feux qui couvent
+  for (const [a, r, y, s] of [[tb, RL + 1, yL + 2, 1], [tb + Math.PI + 0.35, UFO.RC + 3, null, 1], [tb - 2.4, 31, yR + 3.6, 0.6], [tb + Math.PI * 0.8, RF + 14, null, 0.7]]) {
+    const [x, z] = P(a, r);
+    steamVents.push({ x, y: y ?? groundHeight(x, z) + 0.5, z, r: 2.5 * s, t: R(), col: 0x2c2a2e, size: 3.5 * s, fire: true });
+  }
+  // ===== ACCÈS : ventilateur dans le cratère, tyrolienne du bourrelet au toit =====
+  { const [x, z] = P(tb + 0.55, RF + 6); addFan(x, z); }
+  { const [ax, az] = P(tb - 0.7, UFO.RC + 6), [bx, bz] = P(tb - 0.7, RU - 4); addZip(ax, groundHeight(ax, az) + 3.2, az, bx, yR + 3.2, bz); }
+  // escalier extérieur jusqu'au rebord (côté arrière)
+  { const xTop = cx + RF + 4.2; let g = groundHeight(xTop + 3, cz);
+    const run = Math.max(1, Math.round((yU - g) / 0.34)) * 0.36; g = Math.min(yU - 0.6, groundHeight(xTop + run * 0.6, cz));
+    stairs(xTop + Math.max(1, Math.round((yU - g) / 0.34)) * 0.36, cz, g, 'x', -1, yU - g, 2.2, PANEL); }
+  // ===== BUTIN =====
+  const room = (k, r) => P(tb + k * Math.PI / 4, r);
+  const nav = null;
+  // coffres du pont inférieur
+  for (const [k, r] of [[1, 37], [3 - 0.22 / (Math.PI / 4), 40], [5, 38], [7, 41], [4, 34]]) { const [x, z] = room(k, r); chestSpots.push({ x, y: yL, z, nav, reachable: false }); }
+  // boîtes de munitions du pont inférieur
+  for (const [k, r] of [[0, 30], [2, 36], [3, 26], [5, 27], [6, 36], [7, 27]]) { const [x, z] = room(k, r); ammoSpots.push({ x, y: yL, z }); }
+  // butin divers
+  for (const [k, r] of [[0, 40], [1, 26], [4, 26], [6, 40], [2, 41]]) { const [x, z] = room(k, r); lootSpots.push({ x, y: yL, z }); }
+  { const [x, z] = P(tb + 0.5, 9); ammoSpots.push({ x, y: yL, z }); const [x2, z2] = P(tb + 2.6, 9); lootSpots.push({ x: x2, y: yL, z: z2 }); }
+  // pont supérieur
+  for (const [a, r] of [[0.35, 22], [Math.PI / 2 + 0.35, 33], [Math.PI - 0.35, 22], [-Math.PI / 2 + 0.35, 33]]) { const [x, z] = P(tb + a, r); chestSpots.push({ x, y: yU, z, nav, reachable: false }); }
+  for (let k = 0; k < 4; k++) { const [x, z] = P(tb + k * Math.PI / 2 - 0.4, 20); ammoSpots.push({ x, y: yU, z }); }
+  // salle de commandement : 2 coffres riches
+  for (const s of [-1, 1]) { const [x, z] = P(tb + s * 0.9, 9); chestSpots.push({ x, y: yU, z, nav, reachable: false, rich: true }); }
+  // toit
+  { const [x, z] = P(tb + Math.PI, 26); lootSpots.push({ x, y: yR, z }); ammoSpots.push({ x: x + 2, y: yR, z }); }
+  // dans le cratère
+  for (let i = 0; i < 4; i++) { const [x, z] = P(tb + Math.PI * 0.5 + i * 0.5, RF + 8); lootSpots.push({ x, y: null, z }); }
+  // maillage à part : le métal renvoie un peu de lumière (l'intérieur reste lisible malgré l'ombre de la coque)
+  const parts = staticParts.splice(s0);
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * 0.3;'); };
+  const mesh = new THREE.Mesh(mergeGeometries(parts), mat);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  scene.add(mesh);
 }
 function buildCargo(p) {
   const zone = p.name, cx = p.x, cz = p.z, L = 64, W = 14;
@@ -2500,7 +2824,14 @@ function updateWorldObjects(dt) {
     if (!isPowered(f.zone)) continue;
     if ((f.puffT -= dt) <= 0) { f.puffT = 0.35; addPuff(_v.set(f.x + (Math.random() - 0.5), f.y + 1 + Math.random() * 2.5, f.z + (Math.random() - 0.5)), 0xcfeaff, 0.35, 0.5); }
   }
-  for (const v of steamVents) if ((v.t -= dt) <= 0) { v.t = 0.5; addPuff(_v.set(v.x + (Math.random() - 0.5) * v.r, v.y + Math.random() * 6, v.z + (Math.random() - 0.5) * v.r), 0xf2f2f2, 4 + Math.random() * 3, 2.5); }
+  for (const v of steamVents) if ((v.t -= dt) <= 0) {
+    v.t = v.fire ? 0.35 : 0.5;
+    const sz = v.size ?? 4;
+    addPuff(_v.set(v.x + (Math.random() - 0.5) * v.r, v.y + (v.fire ? 1 + Math.random() * 3 : Math.random() * 6), v.z + (Math.random() - 0.5) * v.r), v.col ?? 0xf2f2f2, sz + Math.random() * sz * 0.7, v.fire ? 4.5 : 2.5);
+    if (v.fire && camera.position.distanceTo(_v.set(v.x, v.y, v.z)) < 200)
+      for (let k = 0; k < 2; k++) FX.fire.spawn(v.x + (Math.random() - 0.5) * v.r, v.y + Math.random() * 0.6, v.z + (Math.random() - 0.5) * v.r, (Math.random() - 0.5) * 0.6, 1.2 + Math.random() * 1.4, (Math.random() - 0.5) * 0.6,
+        0.5 + Math.random() * 0.4, sz * 0.35, sz * 0.12, 1.6, 0.55, 0.15, 0.9, 0.5, 0.5);
+  }
   if (world.fallBase && Math.random() < dt * 6) addPuff(_v.copy(world.fallBase).add(_v2.set((Math.random() - 0.5) * 7, Math.random(), (Math.random() - 0.5) * 3)), 0xffffff, 1.2, 0.8);
   for (const t of terminals) t.screen.material.color.setHex(!isPowered(t.zone) ? 0x222222 : gameTime < t.readyAt ? 0xff4040 : 0x5ff3ff);
   for (const r of repairs) r.mat.color.setHex(!isPowered(r.zone) ? 0x222222 : gameTime < r.readyAt ? 0x6a6a6a : 0x4fff7a);
@@ -4926,7 +5257,7 @@ const WEAPONS = {
 const WEAPON_WEIGHTS = [['ar', 28], ['smg', 18], ['shotgun', 22], ['pistol', 18], ['sniper', 8], ['rocket', 6]];
 const AMMO = { light: 'Munitions légères', medium: 'Munitions moyennes', heavy: 'Munitions lourdes', shells: 'Cartouches', rockets: 'Roquettes' };
 const AMMO_COLOR = { light: 0xd6d6d6, medium: 0x8fbf6a, heavy: 0x6a7fbf, shells: 0xd9a23a, rockets: 0xd94a3a };
-const AMMO_DROP = { light: 36, medium: 30, heavy: 6, shells: 10, rockets: 3 };
+const AMMO_DROP = { light: 60, medium: 50, heavy: 10, shells: 16, rockets: 4 };   // munitions par paquet (augmenté : on ne doit plus finir à sec)
 const HEALS = {
   bandage:     { name: 'Bandages',                  short: 'BD', time: 3.5, hp: 15,  cap: 75,  stack: 15, give: 5, color: 0xf2f2f2 },
   medkit:      { name: 'Kit de soin',               short: 'KS', time: 8,   hp: 100, cap: 100, stack: 3,  give: 1, color: 0xe04848 },
@@ -5305,7 +5636,14 @@ function moveGround(e, wx, wz, speed, jump, dt) {
   v.z += (wz * speed - v.z) * a;
   if (jump && e.onGround && !e.swimming) { v.y = CONFIG.JUMP; e.onGround = false; }
   v.y = Math.max(-55, v.y + CONFIG.GRAVITY * dt);
+  const wasAir = !e.onGround && !e.swimming, vy0 = v.y;
   stepPhysics(e, dt);
+  // dégâts de chute (sans le planeur) : rien sous ~5 m, ~30 PV pour 10 m, mortel vers 30 m ; ignorent le bouclier
+  if (wasAir && e.onGround && !e.swimming && vy0 < -16.5 && e.alive && (e === player || (e.ai && !isClient())) && !isArena()) {
+    const dmg = Math.round((-vy0 - 16) * 4.6);
+    applyDamage(e, dmg, null, 'dégâts de chute', false, true);
+    if (e === player) { FX.shake = Math.max(FX.shake, Math.min(0.6, dmg / 120)); playSound('hit', 0.7); flashCenter(`Chute : -${dmg} PV`); }
+  }
 }
 // chute libre puis planeur
 function moveAir(e, wx, wz, dive, dt) {
@@ -5734,7 +6072,7 @@ function reviveAlly(target, by) {
   target.ko = false; target.hp = 30;     // affichage immédiat, la vraie valeur arrive avec le réseau
   addFeed(`${by ? by.name : 'Un coéquipier'} a réanimé ${target.name}`, by === player);
 }
-const DEATH_TEXT = { 'à terre': 'n\'a pas été réanimé à temps', 'chute': 'est tombé de l\'arène', 'déconnexion': 'a quitté la partie', 'tempête': 'a été emporté par la tempête', 'train': 'a été percuté par le train', 'métal en fusion': 'est tombé dans le métal en fusion' };
+const DEATH_TEXT = { 'à terre': 'n\'a pas été réanimé à temps', 'chute': 'est tombé de l\'arène', 'dégâts de chute': 's\'est écrasé au sol', 'déconnexion': 'a quitté la partie', 'tempête': 'a été emporté par la tempête', 'train': 'a été percuté par le train', 'métal en fusion': 'est tombé dans le métal en fusion' };
 function aliveCount() { let n = 0; for (const e of entities) if (e.alive) n++; return n; }
 function eliminate(t, killer, weaponName, storm) {
   t.ko = false;
@@ -5747,7 +6085,12 @@ function eliminate(t, killer, weaponName, storm) {
   if (isArena()) t.deaths = (t.deaths || 0) + 1;
   if (isClient() && t === player) netSend({ t: 'dead', k: killer && killer !== t ? killer.id : -1, wn: weaponName, s: storm ? 1 : 0, inv: t.inv.map(packItem), ammo: { ...t.ammo }, p: [r2(t.pos.x), r2(t.pos.y), r2(t.pos.z)] });
   const drops = isClient() || isArena() ? [] : t.inv.filter(Boolean);
-  if (!isClient() && !isArena()) for (const k in t.ammo) if (t.ammo[k] > 0) drops.push(makeAmmo(k, t.ammo[k]));
+  if (!isClient() && !isArena()) {
+    // comme sur Fortnite : un éliminé lâche ses munitions + un paquet bonus pour chaque arme qu'il portait
+    const am = { ...t.ammo };
+    for (const it of t.inv) if (it && it.kind === 'weapon') { const k = WEAPONS[it.type].ammo; am[k] = (am[k] || 0) + AMMO_DROP[k]; }
+    for (const k in am) if (am[k] > 0) drops.push(makeAmmo(k, am[k]));
+  }
   drops.forEach((it, i) => {
     const a = i / Math.max(1, drops.length) * Math.PI * 2;
     const x = t.pos.x + Math.cos(a) * 1.3, z = t.pos.z + Math.sin(a) * 1.3;
@@ -5828,6 +6171,7 @@ function addContainer(kind, x, y, z, nav, reachable, extra = {}) {
 }
 function buildChests() {
   for (const s of chestSpots) addContainer('chest', s.x, s.y, s.z, s.nav, s.reachable, { rich: !!s.rich, force: s.force || null });
+  for (const s of ammoSpots) addContainer('ammo', s.x, s.y, s.z, null, false);
   // chaque emplacement : objet au sol, caisse d'armes, boîte de munitions ou rien
   for (const s of lootSpots) {
     let y = s.y;
@@ -5836,9 +6180,9 @@ function buildChests() {
       if (y < 1 || pointBlocked(s.x, y + 0.6, s.z, 0.6)) continue;
     }
     const r = lootRng();
-    if (r < 0.28) spawnFloorLoot(s.x, y, s.z, s.nav || null);
-    else if (r < 0.50) addContainer('crate', s.x, y, s.z, s.nav || null, true);
-    else if (r < 0.68) addContainer('ammo', s.x, y, s.z, s.nav || null, true);
+    if (r < 0.26) spawnFloorLoot(s.x, y, s.z, s.nav || null);
+    else if (r < 0.46) addContainer('crate', s.x, y, s.z, s.nav || null, true);
+    else if (r < 0.74) addContainer('ammo', s.x, y, s.z, s.nav || null, true);
   }
 }
 const off = (x, z, i) => [x + Math.cos(i * 2.1) * 0.75, z + Math.sin(i * 2.1) * 0.75];
@@ -5859,13 +6203,14 @@ function spawnContainerLoot(c) {
   let i = 0;
   const put = it => { const [px, pz] = off(x, z, i++); spawnPickup(it, px, y, pz, nav); };
   if (c.kind === 'ammo') {
-    const n = 2 + (r() < 0.4 ? 1 : 0);
+    const n = 3 + (r() < 0.45 ? 1 : 0);
     for (let k = 0; k < n; k++) put(makeAmmo(weighted(AMMO_WEIGHTS, r)));
     return;
   }
   const type = c.force || weighted(WEAPON_WEIGHTS, r);
   put(makeWeapon(type, rollRarity(r, c.rich ? RARITY_RICH : c.kind === 'chest' ? RARITY_CHEST : RARITY_CRATE)));
-  put(makeAmmo(WEAPONS[type].ammo));
+  put(makeAmmo(WEAPONS[type].ammo, Math.round(AMMO_DROP[WEAPONS[type].ammo] * 1.5)));
+  if (c.kind === 'chest') put(makeAmmo(weighted(AMMO_WEIGHTS, r)));
   if (r() < (c.kind === 'chest' ? 0.6 : 0.25)) put(makeHeal(weighted(HEAL_WEIGHTS, r)));
 }
 const beamGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6);
@@ -6352,12 +6697,13 @@ function updateShip(dt) {
    13. TEMPÊTE
    ===================================================================== */
 const STORM_PHASES = [
-  { wait: 80, shrink: 45, r: 360, dps: 1 },
-  { wait: 55, shrink: 35, r: 220, dps: 2 },
-  { wait: 45, shrink: 30, r: 120, dps: 5 },
-  { wait: 35, shrink: 25, r: 60,  dps: 8 },
-  { wait: 30, shrink: 20, r: 25,  dps: 10 },
-  { wait: 20, shrink: 15, r: 0,   dps: 14 },
+  // la tempête avance moins vite (≈ +40 % de temps de fermeture, un peu plus d'attente entre deux phases)
+  { wait: 95, shrink: 65, r: 360, dps: 1 },
+  { wait: 65, shrink: 50, r: 220, dps: 2 },
+  { wait: 55, shrink: 42, r: 120, dps: 5 },
+  { wait: 45, shrink: 35, r: 60,  dps: 8 },
+  { wait: 35, shrink: 28, r: 25,  dps: 10 },
+  { wait: 25, shrink: 22, r: 0,   dps: 14 },
 ];
 const storm = { phase: 0, shrinking: false, timer: 0, cur: { x: 0, z: 0, r: 800 }, from: { x: 0, z: 0, r: 800 }, next: { x: 0, z: 0, r: 360 }, dps: 0, tick: 0, mesh: null };
 function stormComputeNext() {
@@ -6496,9 +6842,47 @@ function randomPointInCircle(c, frac) {
   }
   return new THREE.Vector3(c.x, 0, c.z);
 }
+// ---------- bâtiments : un robot passe par la porte pour sortir (ou entrer) au lieu de foncer dans le mur
+let NAV_LIST = null;
+function navList() {
+  if (NAV_LIST) return NAV_LIST;
+  NAV_LIST = [];
+  const seen = new Set();
+  for (const sp of [...chestSpots, ...lootSpots]) {
+    const n = sp.nav; if (!n || seen.has(n)) continue; seen.add(n);
+    const bb = n.bounds; if (bb.maxX - bb.minX > 45 || bb.maxZ - bb.minZ > 45) continue;   // tunnels, grandes zones : non
+    if (n.y === undefined) n.y = sp.y ?? groundHeight(n.inside.x, n.inside.z);
+    NAV_LIST.push(n);
+  }
+  return NAV_LIST;
+}
+function navAt(x, z, y) {
+  for (const n of navList()) {
+    const bb = n.bounds;
+    if (x > bb.minX && x < bb.maxX && z > bb.minZ && z < bb.maxZ && (y == null || (y > n.y - 1.2 && y < n.y + 3.2))) return n;
+  }
+  return null;
+}
+// a-t-il déjà passé le point intérieur (il est entre ce point et la porte) ?
+const pastInside = (n, x, z) => (x - n.inside.x) * (n.entry.x - n.inside.x) + (z - n.inside.z) * (n.entry.z - n.inside.z) > 0;
+const pastEntry = (n, x, z) => (x - n.entry.x) * (n.inside.x - n.entry.x) + (z - n.entry.z) * (n.inside.z - n.entry.z) > 0;
+// prochain point de passage vers (gx, gz) quand on n'est pas dans le même bâtiment que la cible (sinon null)
+function doorWaypoint(b, gx, gz, gy) {
+  const nb = navAt(b.pos.x, b.pos.z, b.pos.y), nt = navAt(gx, gz, gy);
+  if (nb === nt) return null;
+  if (nb) return pastInside(nb, b.pos.x, b.pos.z) ? nb.entry : nb.inside;   // sortir par la porte
+  if (nt) return pastEntry(nt, b.pos.x, b.pos.z) ? nt.inside : nt.entry;    // entrer par la porte
+  return null;
+}
 function setPathTo(b, x, z, nav) {
   b.ai.path = [];
-  if (nav) {
+  const from = navAt(b.pos.x, b.pos.z, b.pos.y);
+  if (!nav) nav = navAt(x, z, null);
+  if (from && from !== nav) {
+    if (!pastInside(from, b.pos.x, b.pos.z)) b.ai.path.push(new THREE.Vector3(from.inside.x, 0, from.inside.z));
+    b.ai.path.push(new THREE.Vector3(from.entry.x, 0, from.entry.z));
+  }
+  if (nav && nav !== from) {
     const bb = nav.bounds;
     const inside = b.pos.x > bb.minX && b.pos.x < bb.maxX && b.pos.z > bb.minZ && b.pos.z < bb.maxZ;
     if (!inside) b.ai.path.push(new THREE.Vector3(nav.entry.x, 0, nav.entry.z), new THREE.Vector3(nav.inside.x, 0, nav.inside.z));
@@ -6789,7 +7173,9 @@ function updateBot(b, dt) {
     // sans arme, l'agressif charge à la clé à molette
     const t = ai.target, dx = t.pos.x - b.pos.x, dz = t.pos.z - b.pos.z, d = Math.hypot(dx, dz) || 1;
     b.yaw = Math.atan2(-dx / d, -dz / d); b.sel = -1;
-    if (d > 2.2) { wx = dx / d; wz = dz / d; b.sprint = d > 6; speed = b.sprint ? CONFIG.SPRINT : CONFIG.WALK; }
+    if ((ai.wayT = (ai.wayT || 0) - dt) <= 0) { ai.wayT = 0.25; ai.way = doorWaypoint(b, t.pos.x, t.pos.z, t.pos.y); }
+    if (ai.way) { const wdx = ai.way.x - b.pos.x, wdz = ai.way.z - b.pos.z, wl = Math.hypot(wdx, wdz) || 1; wx = wdx / wl; wz = wdz / wl; b.yaw = Math.atan2(-wx, -wz); b.sprint = true; speed = CONFIG.SPRINT; }
+    else if (d > 2.2) { wx = dx / d; wz = dz / d; b.sprint = d > 6; speed = b.sprint ? CONFIG.SPRINT : CONFIG.WALK; }
     if (d < 3.2 && gameTime >= ai.reactUntil) {
       const ox = b.pos.x, oy = b.pos.y + 1.5, oz = b.pos.z;
       let ax = t.pos.x - ox, ay = t.pos.y + 1.1 - oy, az = t.pos.z - oz; const AL = Math.hypot(ax, ay, az) || 1;
@@ -6803,7 +7189,11 @@ function updateBot(b, dt) {
   } else if (ai.state === 'fight' && ai.target && ai.target.alive) {
     const t = ai.target;
     // sans ligne de vue, il se dirige vers la dernière position connue (pas de triche)
-    const gx = ai.los ? t.pos.x : ai.lastPos.x, gz = ai.los ? t.pos.z : ai.lastPos.z;
+    let gx = ai.los ? t.pos.x : ai.lastPos.x, gz = ai.los ? t.pos.z : ai.lastPos.z;
+    // pas dans le même bâtiment et pas de ligne de vue : il passe par la porte au lieu de foncer dans le mur
+    let way = null;
+    if (!ai.los) { if ((ai.wayT = (ai.wayT || 0) - dt) <= 0) { ai.wayT = 0.25; ai.way = doorWaypoint(b, gx, gz, t.pos.y); } way = ai.way; }
+    if (way) { gx = way.x; gz = way.z; }
     const dx = gx - b.pos.x, dz = gz - b.pos.z, d = Math.hypot(dx, dz) || 1;
     const pref = (w ? WEAPONS[w.type].pref : 15) * P.pref;
     const ambush = ai.persona === 'planque' && ai.hide && Math.hypot(ai.hide.x - b.pos.x, ai.hide.z - b.pos.z) < 2.5 && d > 8 && ai.los;
@@ -6814,6 +7204,7 @@ function updateBot(b, dt) {
     const ux = dx / d, uz = dz / d;
     const sk = ai.persona === 'agressif' ? 0.55 : 0.8;
     wx = ux * fx + -uz * ai.strafe * sk; wz = uz * fx + ux * ai.strafe * sk;
+    if (way) { wx = ux; wz = uz; b.sprint = true; }
     if (ambush) { wx = 0; wz = 0; }
     const L = Math.hypot(wx, wz) || 1; wx /= L; wz /= L;
     b.yaw = Math.atan2(-ux, -uz);
@@ -7258,7 +7649,7 @@ function drawMinimap() {
   drawOverlay(miniCtx, W, toS, W / view);
   miniCtx.font = 'bold 10px sans-serif'; miniCtx.textAlign = 'center';
   for (const p of POIS) {
-    const [dx, dz] = toS(p.x, p.z);
+    const [dx, dz] = toS(p.x, p.z + (p.lz || 0) * 0.5);
     if (dx < -40 || dx > W + 40 || dz < -10 || dz > W + 10) continue;
     miniCtx.fillStyle = 'rgba(0,0,0,0.55)'; miniCtx.fillText(p.name, dx + 1, dz + 1);
     miniCtx.fillStyle = '#fff'; miniCtx.fillText(p.name, dx, dz);
@@ -7288,17 +7679,12 @@ function drawBigMap() {
   drawOverlay(bigCtx, W, toS, sc);
   bigCtx.textAlign = 'center';
   for (const p of POIS) {
-    const [x, y] = toS(p.x, p.z);
+    const [x, y] = toS(p.x, p.z + (p.lz || 0));
     bigCtx.font = 'italic 900 17px sans-serif';
     bigCtx.lineWidth = 4; bigCtx.strokeStyle = 'rgba(0,0,0,0.75)'; bigCtx.strokeText(p.name.toUpperCase(), x, y);
     bigCtx.fillStyle = '#fff'; bigCtx.fillText(p.name.toUpperCase(), x, y);
   }
-  bigCtx.font = 'italic 700 12px sans-serif';
-  for (const L of LANDMARKS) {
-    const [x, y] = toS(L.x, L.z);
-    bigCtx.lineWidth = 3; bigCtx.strokeStyle = 'rgba(0,0,0,0.7)'; bigCtx.strokeText(L.name, x, y);
-    bigCtx.fillStyle = '#ffe9b0'; bigCtx.fillText(L.name, x, y);
-  }
+  // comme sur Fortnite : seuls les lieux-dits (les grands endroits) sont nommés sur la carte
   drawReveal(bigCtx, toS, 5);
   drawAllies(bigCtx, toS, W, false);
   if (isArena()) drawArenaMap(bigCtx, toS, sc);
@@ -7872,7 +8258,9 @@ function renderPass(scroll) {
   const crBack = Object.values(PASS_REWARDS.prem).reduce((a, r) => a + (r.cr || 0), 0);
   $('passActions').innerHTML = (P.premium ? '' : `<button class="btn prem" id="btnPrem">DÉBLOQUER LE PREMIUM · ${CR_ICON}${SEASON.premiumCost}</button>
       <span class="note">${nbCos} cosmétiques exclusifs et ${crBack.toLocaleString('fr-FR')} Cristaux à regagner. Les paliers déjà atteints sont donnés tout de suite.</span>`)
-    + (maxed ? '' : `<button class="btn alt" id="btnTier">+1 PALIER · ${CR_ICON}${SEASON.tierCost}</button>`)
+    + (maxed ? '' : `<button class="btn alt" id="btnTier">+1 PALIER · ${CR_ICON}${SEASON.tierCost}</button>`
+      + (SEASON.tiers - tier > 1 ? `<button class="btn alt" id="btnTier10">+${Math.min(10, SEASON.tiers - tier)} PALIERS · ${CR_ICON}${tiersPrice(Math.min(10, SEASON.tiers - tier))}</button>` : '')
+      + `<button class="btn prem" id="btnAll">PASSE COMPLET${P.premium ? '' : ' + PREMIUM'} · ${CR_ICON}${allPassPrice()}</button>`)
     + `<span class="note">Toute l'XP gagnée (parties, défis) fait avancer le passe.</span>`;
   let html = '';
   for (let t = 1; t <= SEASON.tiers; t++) html += `<div class="pcol${t === tier ? ' pcur' : ''}" data-col="${t}"><div class="pnum">${t}</div>${passCell(t, 'prem')}${passCell(t, 'free')}</div>`;
@@ -7883,6 +8271,33 @@ function renderPass(scroll) {
   renderPassDetail();
   const pb = $('btnPrem'); if (pb) pb.onclick = buyPremium;
   const tb = $('btnTier'); if (tb) tb.onclick = buyTier;
+  const t10 = $('btnTier10'); if (t10) t10.onclick = () => buyTiers(Math.min(10, SEASON.tiers - passTier()), false);
+  const ta = $('btnAll'); if (ta) ta.onclick = () => buyTiers(SEASON.tiers - passTier(), true);
+}
+// achat groupé : -15 % dès 10 paliers ; passe complet (tous les paliers restants + Premium) : -25 % sur les paliers
+const tiersPrice = n => Math.round(n * SEASON.tierCost * (n >= 10 ? 0.85 : 1) / 10) * 10;
+const allPassPrice = () => Math.round((SEASON.tiers - passTier()) * SEASON.tierCost * 0.75 / 10) * 10 + (profile.pass.premium ? 0 : SEASON.premiumCost);
+function buyTiers(n, all) {
+  if (n <= 0 && (!all || profile.pass.premium)) return;
+  const cost = all ? allPassPrice() : tiersPrice(n);
+  if (profile.cristaux < cost) return passModalNoFunds(cost);
+  const from = passTier(), to = from + n, prem = all || profile.pass.premium;
+  let nb = 0;
+  for (const tr of prem ? ['free', 'prem'] : ['free']) for (const t in PASS_REWARDS[tr]) if (+t > from && +t <= to) nb++;
+  const premNew = all && !profile.pass.premium ? Object.entries(PASS_REWARDS.prem).filter(([t]) => +t <= from).length : 0;
+  openModal(`<h3>${all ? 'Passe de combat complet' : `Passer au palier ${to} ?`}</h3>
+    <p>Prix : <b>${CR_ICON}${cost.toLocaleString('fr-FR')}</b>${all ? ' <span class="muted">(-25 % sur les paliers)</span>' : n >= 10 ? ' <span class="muted">(-15 %)</span>' : ''}</p>
+    <p class="muted">${all && !profile.pass.premium ? 'Débloque le Premium et ' : ''}${n > 0 ? `${n} palier(s) d'un coup : ${nb + premNew} récompense(s) à recevoir tout de suite.` : `${premNew} récompense(s) Premium à recevoir tout de suite.`}</p>
+    <div class="mrow"><button class="btn alt" id="mNo">ANNULER</button><button class="btn" id="mYes">ACHETER</button></div>`);
+  $('mNo').onclick = closeModal;
+  $('mYes').onclick = () => {
+    if (profile.cristaux < cost) return closeModal();
+    profile.cristaux -= cost;
+    if (all) profile.pass.premium = true;
+    profile.pass.xp = Math.max(profile.pass.xp, Math.min(SEASON.tiers, to) * SEASON.xpPerTier);
+    profile.pass.seen = passTier();
+    closeModal(); afterPassGain(syncPass(), all ? 'Passe de combat terminé !' : `Palier ${passTier()} atteint !`);
+  };
 }
 function renderPassDetail() {
   const box = $('passDetail');
