@@ -967,7 +967,7 @@ function tower(x, y0, z, w, d, Ht, color, door) {
   house(x, y0, z, w, d, 3.6, { wall: color, roof: 0x55595f, door, pyramid: false, floor: 0x9a9a9a });
   const top = Ht - 3.9;
   box(x, y0 + 3.9 + top / 2, z, w, top, d, color);
-  for (let fy = y0 + 5; fy < y0 + Ht - 1.2; fy += 3.2) box(x, fy, z, w + 0.08, 1.0, d + 0.08, 0x2f4c6e, false);
+  for (let fy = y0 + 5; fy < y0 + Ht - 1.2; fy += 3.2) windowBand(x, fy, z, w, 1.0, d, 0x2f4c6e);
   box(x, y0 + Ht + 0.3, z, w * 0.4, 0.6, d * 0.4, 0x55595f);
 }
 function dock(x, y0, z, axis, sign, len) {
@@ -1580,6 +1580,14 @@ function addRepair(x, z, y = null, rotY = 0) {
   repairs.push({ pos: new THREE.Vector3(x, y0, z), zone: objZone(x, z), readyAt: 0, mat: m });
 }
 
+// bande de fenêtres : quatre panneaux fins sur les façades (et non un bloc plein qui traversait l'intérieur des étages)
+function windowBand(x, y, z, w, h, d, color) {
+  const e = 0.04, t = 0.06;
+  box(x, y, z - d / 2 - e, w + 0.08, h, t, color, false);
+  box(x, y, z + d / 2 + e, w + 0.08, h, t, color, false);
+  box(x - w / 2 - e, y, z, t, h, d, color, false);
+  box(x + w / 2 + e, y, z, t, h, d, color, false);
+}
 // ---------- bâtiments à étages (Néo-Verre)
 const FH = 3.5;
 function cityTower(x, y0, z, w, d, floors, color, door, o = {}) {
@@ -1621,7 +1629,7 @@ function cityTower(x, y0, z, w, d, floors, color, door, o = {}) {
   // vitrines du rez-de-chaussée et bandes de fenêtres
   for (const [side, bx, bz, sx, sz] of [['n', x, z - hd - 0.04, w * 0.7, 0.06], ['s', x, z + hd + 0.04, w * 0.7, 0.06], ['w', x - hw - 0.04, z, 0.06, d * 0.7], ['e', x + hw + 0.04, z, 0.06, d * 0.7]])
     if (side !== door) box(bx, y0 + 1.5, bz, sx, 1.6, sz, 0x35587a, false);
-  for (let k = 1; k < floors; k++) box(x, y0 + k * FH + 1.8, z, w + 0.08, 1.2, d + 0.08, 0x2f4c6e, false);
+  for (let k = 1; k < floors; k++) windowBand(x, y0 + k * FH + 1.8, z, w, 1.2, d, 0x2f4c6e);
   // escaliers en lacet (voie A puis voie B)
   for (let k = 0; k < floors; k++) {
     const base = k === 0 ? y0 + 0.05 : y0 + k * FH;
@@ -3730,8 +3738,8 @@ function updateFX(dt) {
 // --- jour → coucher de soleil → nuit : couleurs du ciel, de la lumière et des nuages
 const SKY_KEYS = [
   // n, zénith, milieu, horizon, soleil, nuage éclairé, nuage ombre, brouillard, lumière, ciel (hémi), sol (hémi), int. hémi, int. soleil, couverture nuageuse
-  [0.0,  0x3f7fe6, 0x7ab6f3, 0xd2ebff, 0xfff1d0, 0xffffff, 0xb0bee0, 0xc8e2f8, 0xfff1d6, 0xcfe8ff, 0x5a6b3a, 1.15, 2.35, 0.5],
-  [0.26, 0x4a6fd6, 0x92aceb, 0xf6dcc4, 0xffd59a, 0xfff2e0, 0xb0a8d4, 0xe2d8dc, 0xffe2b0, 0xd8e0ff, 0x5a6438, 1.05, 2.15, 0.5],
+  [0.0,  0x3f7fe6, 0x7ab6f3, 0xd2ebff, 0xfff1d0, 0xffffff, 0xb0bee0, 0xc8e2f8, 0xfff1d6, 0xcfe8ff, 0x74786a, 1.15, 2.35, 0.5],
+  [0.26, 0x4a6fd6, 0x92aceb, 0xf6dcc4, 0xffd59a, 0xfff2e0, 0xb0a8d4, 0xe2d8dc, 0xffe2b0, 0xd8e0ff, 0x726c5a, 1.05, 2.15, 0.5],
   [0.42, 0x4a3a98, 0xd8707a, 0xffa860, 0xff8a48, 0xffc096, 0x8a5ab8, 0xe0948a, 0xff9a5a, 0xc8a0dc, 0x4a3a4a, 0.85, 1.55, 0.47],
   [0.6,  0x161b52, 0x4e367c, 0xb85a86, 0xff6a5a, 0xc06c8c, 0x3a2a5a, 0x6a4a7a, 0xb090ff, 0x8a80c8, 0x2a2438, 0.6, 0.75, 0.54],
   [1.0,  0x050a1c, 0x0b1430, 0x1a2850, 0x8fa8ff, 0x3a4a7a, 0x141c34, 0x142040, 0x8fa8ff, 0x6a80c0, 0x22223a, 0.5, 0.55, 0.56],
