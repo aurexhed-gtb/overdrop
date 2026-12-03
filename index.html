@@ -1878,7 +1878,7 @@ function ufoRing(cx, cz, R, y0, h, thick, color, gaps = [], collide = true) {
   }
 }
 // plancher circulaire en bandes (collision) ; rIn = trou central ; holes = rectangles {x0,x1,z0,z1}
-function ufoDisc(cx, cz, R, y, color, rIn = 0, holes = [], thick = 0.3) {
+function ufoDisc(cx, cz, R, y, color, rIn = 0, holes = [], thick = 0.3, visR = R) {
   const W = 1.5;
   for (let z0 = -R; z0 < R - 0.01; z0 += W) {
     const zc = z0 + W / 2, half = Math.sqrt(Math.max(0, R * R - zc * zc));
@@ -1894,7 +1894,7 @@ function ufoDisc(cx, cz, R, y, color, rIn = 0, holes = [], thick = 0.3) {
     for (const [u, v] of iv) if (v - u > 0.05) addCollider(cx + u, y - thick, cz + z0, cx + v, y, cz + z0 + W);
   }
   // rendu : une seule surface lisse (dessus + dessous) avec les trémies
-  const sh = new THREE.Shape(); sh.absarc(0, 0, R, 0, Math.PI * 2, false);
+  const sh = new THREE.Shape(); sh.absarc(0, 0, visR, 0, Math.PI * 2, false);
   if (rIn > 0) { const h = new THREE.Path(); h.absarc(0, 0, rIn, 0, Math.PI * 2, true); sh.holes.push(h); }
   for (const ho of holes) {
     const h = new THREE.Path(), x0 = ho.x0 - cx, x1 = ho.x1 - cx, y0 = -(ho.z0 - cz), y1 = -(ho.z1 - cz);
@@ -1945,22 +1945,22 @@ function buildUFO(p) {
   const tb = Math.atan2(-UFO.dz, -UFO.dx);                    // l'avant (opposé à la tranchée) : la brèche
   const P = (a, r) => [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
   p.ufo = { yL, yU, yR, tb };
+  const HL = yU - yL - 0.06, HU = yR - yU - 0.06;   // murs : le sommet reste caché dans la dalle (pas de « combat » de surfaces)
 
   // ===== COQUE EXTÉRIEURE =====
-  ufoLathe(cx, yL - 4.2, cz, RL + 1.0, 30, 4.2, DARK, 72, false);       // ventre (en partie enterré)
+  ufoLathe(cx, yL - 4.25, cz, RL + 1.0, 30, 4.2, DARK);                 // ventre (en partie enterré, sans couvercle : il se battait avec le plancher)
   const hatchA = [tb + Math.PI * 0.75, tb - Math.PI * 0.75, tb + Math.PI];
   const lowGaps = [{ a: tb, h: 5.2 / RL }, ...hatchA.map(a => ({ a, h: 1.5 / RL }))];
   ufoLatheGaps(cx, yL + 3.2, cz, RL + 1.6, RL + 1.25, yU - 1.2 - yL - 3.2, HULL, hatchA.map(a => ({ a, h: 0.001 })).concat([{ a: tb, h: 5.2 / RL }]));   // flanc (au-dessus des trappes)
   ufoLatheGaps(cx, yL, cz, RL + 1.25, RL + 1.0, 3.2, HULL, lowGaps);                                                          // flanc (bas, ouvertures)
-  ufoLathe(cx, yU - 1.2, cz, RF + 6, RL + 1.6, 1.0, PANEL);                 // dessous du rebord
-  ufoLathe(cx, yU - 0.2, cz, RF + 1, RF + 6, 0.2, HULL);                    // tranche du rebord
+  ufoLathe(cx, yU - 1.2, cz, RF + 6, RL + 1.6, 0.85, PANEL);                // dessous du rebord
   ufoLatheGaps(cx, yU + 3.2, cz, RU + 0.9, RU + 0.75, yR - yU - 3.2, HULL, [{ a: tb, h: 0.001 }]);
   ufoLatheGaps(cx, yU, cz, RU + 0.75, RU + 0.4, 3.2, HULL, [{ a: tb, h: 1.6 / RU }, { a: tb + Math.PI, h: 1.6 / RU }]);   // flanc du pont supérieur, 2 portes
   ufoLathe(cx, yR, cz, RU - 1.5, RU + 0.9, 0.8, PANEL);                     // chanfrein du toit
-  // bord du rebord (zone non marchable au-delà de 50 m, légère pente)
-  ufoLathe(cx, yU - 0.25, cz, RF + 0.2, RF + 6, 0.25, PANEL);
+  // bord du rebord : légère pente qui part du bord du plancher (aucune surface superposée au sol)
+  ufoLathe(cx, yU - 0.35, cz, RF, RF + 6, 0.35, HULL);
   // feux de position : anneau lumineux + hublots
-  ufoGlowRing(cx, yU - 0.75, cz, RF + 5.4, 0.22, CYAN, zone);
+  ufoGlowRing(cx, yU - 0.5, cz, RF + 5.7, 0.2, CYAN, zone);
   ufoGlowRing(cx, yR + 0.85, cz, RU - 1.4, 0.16, PINK, zone);
   for (let i = 0; i < 28; i++) {
     const a = i / 28 * Math.PI * 2; if (ang(a, tb) < 0.2) continue;
@@ -1980,24 +1980,24 @@ function buildUFO(p) {
   ufoDisc(cx, cz, RL, yL, FLOOR);
   // paroi extérieure : brèche à l'avant, 3 trappes
   const hatches = hatchA;
-  ufoRing(cx, cz, RL, yL, yU - yL, 0.7, WALL, [{ a: tb, w: 10 }, ...hatches.map(a => ({ a, w: 3, h: 3.2 }))]);
+  ufoRing(cx, cz, RL, yL, HL, 0.7, WALL, [{ a: tb, w: 10 }, ...hatches.map(a => ({ a, w: 3, h: 3.2 }))]);
   // seuils des trappes + rampe de la brèche
   for (const a of [...hatches, tb]) { const [x, z] = P(a, RL + 1.4); rbox(x, yL - 0.15, z, 2.6, 0.3, a === tb ? 9 : 3, -a, PANEL, true); }
   // anneau intérieur (salle du réacteur) avec 4 portes
   const IR = 20;
-  ufoRing(cx, cz, IR, yL, yU - yL, 0.6, WALL, [0, 1, 2, 3].map(k => ({ a: tb + k * Math.PI / 2, w: 3, h: 3.4 })));
+  ufoRing(cx, cz, IR, yL, HL, 0.6, WALL, [0, 1, 2, 3].map(k => ({ a: tb + k * Math.PI / 2, w: 3, h: 3.4 })));
   // 8 cloisons rayonnantes avec une porte chacune
   for (let k = 0; k < 8; k++) {
     const a = tb + Math.PI / 8 + k * Math.PI / 4;
     for (const [r0, r1] of [[IR + 0.3, 31.6], [34.4, RL - 0.3]]) {
       const [x, z] = P(a, (r0 + r1) / 2);
-      rbox(x, yL + (yU - yL) / 2, z, r1 - r0, yU - yL, 0.5, -a, WALL, true);
+      rbox(x, yL + HL / 2, z, r1 - r0, HL, 0.5, -a, WALL, true);
     }
-    const [x, z] = P(a, 33); rbox(x, yL + 3.3 + (yU - yL - 3.3) / 2, z, 2.8, yU - yL - 3.3, 0.5, -a, WALL, true);
+    const [x, z] = P(a, 33); rbox(x, yL + 3.3 + (HL - 3.3) / 2, z, 2.8, HL - 3.3, 0.5, -a, WALL, true);
   }
   // réacteur central
   cylinder(cx, yL, cz, 5.2, 0.4, DARK);
-  pushGlowM(GEO.cyl, _mm.compose(_mv.set(cx, yL + 0.4 + (yU - yL - 0.4) / 2, cz), _mq.identity(), _ms.set(2.6, yU - yL - 0.4, 2.6)), GREEN, zone);
+  pushGlowM(GEO.cyl, _mm.compose(_mv.set(cx, yL + 0.4 + (HL - 0.6) / 2, cz), _mq.identity(), _ms.set(2.6, HL - 0.6, 2.6)), GREEN, zone);
   addCollider(cx - 2.6, yL, cz - 2.6, cx + 2.6, yU, cz + 2.6);
   for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2, [x, z] = P(a, 4.2); rbox(x, yL + 2.8, z, 0.6, 4.4, 0.6, -a, PANEL, true); }
   ufoGlowRing(cx, yL + 1.2, cz, 4.0, 0.12, GREEN, zone); ufoGlowRing(cx, yU - 1.0, cz, 4.0, 0.12, GREEN, zone);
@@ -2041,13 +2041,13 @@ function buildUFO(p) {
   // ===== PONT SUPÉRIEUR =====
   const [r0x, r0z] = P(tb, 25);
   const roofHole = { x0: r0x - 2.9, x1: r0x - 2.9 + (Math.round((yR - yU) / 0.34) * 0.36) + 0.3, z0: r0z - 0.95, z1: r0z + 0.95 };
-  ufoDisc(cx, cz, RF + 4, yU, FLOOR2, 0, upHoles);
-  ufoRing(cx, cz, RU, yU, yR - yU, 0.7, WALL, [{ a: tb, w: 3.2, h: 3.2 }, { a: tb + Math.PI, w: 3.2, h: 3.2 }]);
-  ufoRing(cx, cz, RD, yU, yR - yU, 0.6, WALL, [{ a: tb + Math.PI / 2, w: 3, h: 3.4 }, { a: tb - Math.PI / 2, w: 3, h: 3.4 }]);
+  ufoDisc(cx, cz, RF + 3, yU, FLOOR2, 0, upHoles, 0.3, RF);
+  ufoRing(cx, cz, RU, yU, HU, 0.7, WALL, [{ a: tb, w: 3.2, h: 3.2 }, { a: tb + Math.PI, w: 3.2, h: 3.2 }]);
+  ufoRing(cx, cz, RD, yU, HU, 0.6, WALL, [{ a: tb + Math.PI / 2, w: 3, h: 3.4 }, { a: tb - Math.PI / 2, w: 3, h: 3.4 }]);
   for (let k = 0; k < 4; k++) {
     const a = tb + Math.PI / 4 + k * Math.PI / 2;
-    for (const [q0, q1] of [[RD + 0.3, 24.3], [26.7, RU - 0.3]]) { const [x, z] = P(a, (q0 + q1) / 2); rbox(x, yU + (yR - yU) / 2, z, q1 - q0, yR - yU, 0.5, -a, WALL, true); }
-    const [x, z] = P(a, 25.5); rbox(x, yU + 3.3 + (yR - yU - 3.3) / 2, z, 2.4, yR - yU - 3.3, 0.5, -a, WALL, true);
+    for (const [q0, q1] of [[RD + 0.3, 24.3], [26.7, RU - 0.3]]) { const [x, z] = P(a, (q0 + q1) / 2); rbox(x, yU + HU / 2, z, q1 - q0, HU, 0.5, -a, WALL, true); }
+    const [x, z] = P(a, 25.5); rbox(x, yU + 3.3 + (HU - 3.3) / 2, z, 2.4, HU - 3.3, 0.5, -a, WALL, true);
   }
   stairs(roofHole.x0, r0z, yU, 'x', 1, yR - yU, 1.6, PANEL);
   for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2 + 0.1, [x, z] = P(a, 30); glowBox(x, yR - 0.35, z, 0.25, 0.12, 3.5, CYAN, zone, -a); }
