@@ -29,7 +29,14 @@
   .seg { display: flex; gap: 6px; margin-bottom: 8px; }
   .fsBtn { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #fff; border-radius: 8px; width: 36px; height: 32px; font-size: 18px; cursor: pointer; }
   .fsBtn:hover { background: rgba(95,243,255,0.2); }
-  #squadSeg small { opacity: .7; font-size: 11px; font-weight: 500; }
+  .pingMark { position: absolute; transform: translate(-50%, -100%); text-align: center; pointer-events: none; text-shadow: 0 1px 3px #000; font-weight: 800; white-space: nowrap; }
+  .pingMark i { display: block; font-style: normal; font-size: 22px; line-height: 1; }
+  .pingMark b { display: block; font-size: 12px; } .pingMark small { font-size: 11px; color: #fff; opacity: .9; }
+  .pingMark.enemy { color: #ff5a4a; } .pingMark.item { color: #ffd23f; } .pingMark.spot { color: #5ff3ff; }
+  .ltmBtn { width: 100%; margin: 8px 0 2px; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(160,120,255,.6); background: linear-gradient(90deg, rgba(110,60,220,.55), rgba(40,120,220,.45)); color: #fff; font-weight: 800; cursor: pointer; text-align: left; line-height: 1.25; }
+  .ltmBtn small { display: block; font-weight: 500; opacity: .85; font-size: 11.5px; }
+  .ltmBtn:hover { filter: brightness(1.15); }
+  .squadHint { font-size: 12px; margin: -2px 0 8px; text-align: center; }
   .seg button { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: #fff; font-weight: 700; cursor: pointer; }
   .seg button.sel { background: #ffb238; color: #1a1000; border-color: #ffb238; }
   .btn { display: block; width: 100%; margin-top: 10px; padding: 13px; border: none; border-radius: 12px; font-size: 18px; font-weight: 800; letter-spacing: 1px; cursor: pointer; color: #1a1000; background: linear-gradient(180deg,#ffd84a,#ffa42e); box-shadow: 0 4px 0 #b86a0f; transition: transform .08s; }
@@ -443,8 +450,10 @@
             <button data-d="facile">Facile</button><button data-d="normal" class="sel">Normal</button><button data-d="difficile">Difficile</button>
           </div>
           <div id="soloBlock">
-            <div class="seg" id="squadSeg"><button data-s="solo" class="sel">👤 Solo</button><button data-s="duo">👥 Duo <small>(avec un robot allié)</small></button></div>
+            <div class="seg" id="squadSeg"><button data-s="solo" class="sel">👤 Solo</button><button data-s="duo">👥 Duo</button><button data-s="squad">🛡️ Squad</button></div>
+            <div class="squadHint muted" id="squadHint"></div>
             <button class="btn play" id="btnSolo">JOUER · SOLO</button>
+            <button class="ltmBtn" id="btnLtm"></button>
             <div class="passMini" id="passMini"></div>
             <div class="mrow"><button class="btn alt" id="btnCreate">CRÉER UN SALON</button><button class="btn alt" id="btnJoin">REJOINDRE</button></div>
           </div>
@@ -452,7 +461,8 @@
             <div class="roomTitle">SALON EN LIGNE</div>
             <div id="roomCode" class="roomCode">…</div>
             <p id="roomHint" class="muted"></p>
-            <div class="seg" id="modeSeg"><button data-m="br" class="sel">Battle royale (100)</button><button data-m="duo">Duo (100)</button><button data-m="arena">Arène entre potes</button></div>
+            <div class="seg" id="modeSeg"><button data-m="br" class="sel">Battle royale (100)</button><button data-m="duo">Duo</button><button data-m="squad">Squad</button><button data-m="arena">Arène entre potes</button></div>
+            <div class="seg" id="ltmSeg"><button data-l="0" class="sel">Règles normales</button><button data-l="1" id="ltmSegDay"></button></div>
             <div class="seg" id="teamSeg"><button data-t="1" class="sel">En équipe avec mes potes</button><button data-t="0">Chacun pour soi</button></div>
             <div id="arenaOpts" class="hidden">
               <div class="seg" id="goalSeg"><button data-g="0" class="sel">Score libre ∞</button><button data-g="10">Premier à 10</button><button data-g="20">Premier à 20</button></div>
@@ -2494,6 +2504,7 @@ function buildCity(p) {
   const cols = [0x9fb4c8, 0xc8b49f, 0xb0c8a0, 0xd0d4da, 0xc89fa8, 0xa8a0c8];
   const T = [];
   spots.forEach(([dx, dz], i) => {
+    if (i === 5) { T.push(null); buildBank(X + dx, y0, Z + dz, zone, { x: X, z: Z, y: y0 }); return; }     // la banque
     const door = dz < 0 ? 's' : dz > 0 ? 'n' : (dx < 0 ? 'e' : 'w');
     const floors = (i === 1 || i === 2) ? 5 : (i === 8 || i === 9) ? 4 : 3 + Math.floor(R() * 5);
     const gaps = i === 1 ? ['e'] : i === 2 ? ['w'] : [];
@@ -3043,6 +3054,7 @@ function updateDayNight() {
   const n = state === 'play' ? smoothstep(150, 330, gameTime) : 0.12;
   world.night = state === 'play' ? n : 0;
   updateSkyState(n);
+  applyWeatherSky();
   if (stars) {
     stars.material.opacity = smoothstep(0.55, 1, n);
     stars.position.copy(camera.position);
@@ -3188,6 +3200,9 @@ function updateChannel(e, dt) {
   if ((c.t -= dt) > 0) return;
   e.channel = null;
   if (c.kind === 'revive') { reviveAlly(c.obj.target, e); return; }
+  if (c.kind === 'reboot') { doReboot(c.obj.card, c.obj.term, e); return; }
+  if (c.kind === 'ufo') { ufoHacked(e); return; }
+  if (c.kind === 'bank') { bankHack(e, c.obj.i); return; }
   if (c.kind === 'terminal') {
     c.obj.readyAt = gameTime + 60;
     reveal.until = gameTime + 12; reveal.x = c.obj.pos.x; reveal.z = c.obj.pos.z; reveal.r = 170; reveal.self = false;
@@ -3275,6 +3290,7 @@ const scene = new THREE.Scene();
 const SKY = 0x9fd4ff;
 scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(SKY, 40, 950);
+const WEATHER = { kind: 'clair', rainK: 0, fogK: 0, baseFar: 950, changed: false, flashT: 12, flash: 0 };
 const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.1, 4200);
 camera.rotation.order = 'YXZ';
 const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x5a6b3a, 1.15);
@@ -3361,7 +3377,7 @@ function applyQuality() {
   }
   sun.castShadow = wantShadows;
   if (sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-  scene.fog.far = Q.fog;
+  scene.fog.far = Q.fog; WEATHER.baseFar = Q.fog;
   buildComposer();
   if (typeof grassConfigure === 'function') grassConfigure();
 }
@@ -5695,6 +5711,7 @@ const WEAPONS = {
   shotgun: { name: 'Fusil à pompe',   short: 'FP', ammo: 'shells',  dmg: 11,  rate: 1.1, mag: 5,  reload: 4.2, spread: 0.075, aimSpread: 0.065, pellets: 9, head: 1.75, range: 45,  auto: false, len: 0.85, score: 75, pref: 6 },
   sniper:  { name: 'Sniper',          short: 'SN', ammo: 'heavy',   dmg: 105, rate: 0.55,mag: 1,  reload: 2.6, spread: 0.09,  aimSpread: 0.0005,pellets: 1, head: 2.5,  range: 600, auto: false, len: 1.15, score: 66, pref: 60, scope: true },
   pistol:  { name: 'Pistolet',        short: 'PI', ammo: 'light',   dmg: 24,  rate: 6,   mag: 16, reload: 1.5, spread: 0.03,  aimSpread: 0.012, pellets: 1, head: 2,    range: 120, auto: false, len: 0.4,  score: 38, pref: 12 },
+  plasma:  { name: 'Rayon plasma',    short: 'RP', ammo: 'medium',  dmg: 31,  rate: 7.5, mag: 40, reload: 1.8, spread: 0.022, aimSpread: 0.004, pellets: 1, head: 1.7,  range: 320, auto: true,  len: 0.95, score: 120, pref: 26, plasma: true },
   rocket:  { name: 'Lance-roquettes', short: 'LR', ammo: 'rockets', dmg: 110, rate: 0.6, mag: 1,  reload: 3.0, spread: 0.01,  aimSpread: 0.003, pellets: 1, head: 1,    range: 400, auto: false, len: 1.2,  score: 55, pref: 25, projectile: true, radius: 6 },
 };
 const WEAPON_WEIGHTS = [['ar', 28], ['smg', 18], ['shotgun', 22], ['pistol', 18], ['sniper', 8], ['rocket', 6]];
@@ -5831,6 +5848,10 @@ const WMAT = {
   olive: new THREE.MeshLambertMaterial({ color: 0x55603a }),
   glass: new THREE.MeshBasicMaterial({ color: 0x6fd0ff }),
   red:   new THREE.MeshLambertMaterial({ color: 0xc23b2b }),
+  alien: new THREE.MeshLambertMaterial({ color: 0x3a2f5c }),
+  hull:  new THREE.MeshLambertMaterial({ color: 0xc3cad3 }),
+  plasma: new THREE.MeshBasicMaterial({ color: 0x7dff6a }),
+  pink:  new THREE.MeshBasicMaterial({ color: 0xff4fd8 }),
 };
 const cylGeoCache = new Map();
 const cylGeo = (r1, r2, h, seg = 10) => { const k = [r1, r2, h, seg].join(','); if (!cylGeoCache.has(k)) cylGeoCache.set(k, new THREE.CylinderGeometry(r1, r2, h, seg).rotateX(Math.PI / 2)); return cylGeoCache.get(k); };
@@ -5900,6 +5921,18 @@ function buildWeaponMesh(type, rarity) {
     B(0.04, 0.13, 0.06, WMAT.poly, 0, -0.04, 0.02, -0.25);
     B(0.01, 0.04, 0.05, WMAT.poly, 0, -0.005, -0.04);          // pontet
     tipZ = -0.18; tipY = 0.07;
+  } else if (type === 'plasma') {         // rayon plasma : arme unique de la soucoupe (bobines lumineuses)
+    B(0.08, 0.12, 0.42, WMAT.hull, 0, 0.06, -0.12);
+    B(0.06, 0.05, 0.5, WMAT.alien, 0, 0.14, -0.2);
+    for (let k = 0; k < 4; k++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.014, 6, 16), WMAT.plasma); ring.position.set(0, 0.06, -0.36 - k * 0.09); g.add(ring); }
+    C(0.025, 0.42, WMAT.alien, 0, 0.06, -0.5);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), WMAT.plasma); orb.position.set(0, 0.06, -0.74); g.add(orb);
+    B(0.09, 0.02, 0.3, acc, 0, 0.0, -0.1);
+    B(0.03, 0.06, 0.2, WMAT.pink, 0, 0.18, -0.05);
+    B(0.045, 0.13, 0.06, WMAT.alien, 0, -0.05, 0.02, -0.3);
+    B(0.05, 0.16, 0.06, WMAT.plasma, 0, -0.07, -0.2, 0.2);
+    B(0.06, 0.08, 0.22, WMAT.hull, 0, 0.04, 0.2);
+    tipZ = -0.8; tipY = 0.06;
   } else if (type === 'rocket') {         // lance-roquettes
     C(0.075, 1.0, WMAT.olive, 0, 0.12, -0.25);                 // tube
     C(0.09, 0.08, WMAT.metal, 0, 0.12, -0.76, 0.075);          // embouchure
@@ -5981,7 +6014,40 @@ const iconOf = it => it.kind === 'weapon' ? itemIcon('weapon', it.type, it.rarit
    ===================================================================== */
 const entities = [];
 // ---------- ÉQUIPES : e.team identique = coéquipiers (mode Duo, ou potes en ligne)
-const MATCH = { duo: false };
+const MATCH = { duo: false, size: 1 };          // duo = partie en équipes avec robots (Duo : size 2, Squad : size 4)
+const LTM = { id: null, noEvents: false, stormK: 1, noFall: false };       // mode temporaire en cours
+// ---------- MODES TEMPORAIRES : un mode différent chaque jour sur l'accueil
+const LTMS = {
+  lune:       { name: 'Gravité lunaire',   icon: '🌙', desc: 'Sauts géants, chutes au ralenti, aucun dégât de chute.' },
+  snipers:    { name: 'Snipers seulement', icon: '🎯', desc: 'Seuls des snipers (et quelques pistolets) apparaissent sur l\'île.' },
+  express:    { name: 'Partie express',    icon: '⚡', desc: 'Tempête deux fois plus rapide : une partie dure environ 5 minutes.' },
+  legendaire: { name: 'Tout légendaire',   icon: '🌟', desc: 'Toutes les armes sont légendaires, dès le premier coffre.' },
+};
+const LTM_ORDER = ['lune', 'snipers', 'express', 'legendaire'];
+const ltmOfDay = () => LTM_ORDER[Math.floor((Date.now() + 3600000) / 86400000) % LTM_ORDER.length];
+function ltmWeapon(type, rarity) {
+  if (type === 'plasma') return [type, rarity];
+  if (LTM.id === 'snipers') type = Math.random() < 0.85 ? 'sniper' : 'pistol';
+  if (LTM.id === 'legendaire') rarity = Math.max(rarity, 4);
+  return [type, rarity];
+}
+function applyLtm(id) {
+  LTM.id = id && LTMS[id] ? id : null;
+  CONFIG.GRAVITY = LTM.id === 'lune' ? -9 : -24;
+  LTM.stormK = LTM.id === 'express' ? 0.5 : 1;
+  LTM.noFall = LTM.id === 'lune';
+  if (!LTM.id || isClient()) return;
+  // l'objet au sol déjà posé sur l'île suit les règles du mode
+  for (const p of [...pickups]) {
+    if (!p.alive) continue;
+    const it = p.item;
+    if (it.kind === 'weapon') {
+      const [t, r] = ltmWeapon(it.type, it.rarity);
+      if (t !== it.type || r !== it.rarity) { removePickup(p); spawnPickup(makeWeapon(t, r), p.pos.x, p.pos.y, p.pos.z, p.nav); }
+    } else if (it.kind === 'ammo' && LTM.id === 'snipers' && it.type !== 'heavy' && it.type !== 'light') { removePickup(p); spawnPickup(makeAmmo('heavy', 14), p.pos.x, p.pos.y, p.pos.z, p.nav); }
+  }
+}
+const teamWord = () => MATCH.size >= 4 ? 'escouade' : 'duo';
 const sameTeam = (a, b) => !!a && !!b && a !== b && a.team != null && a.team === b.team;
 const teamKeyOf = e => e.team != null ? 't' + e.team : 'e' + e.id;
 const teamMode = () => (online() && NET.team) || MATCH.duo;
@@ -5993,16 +6059,20 @@ function assignTeams() {
   const hs = entities.filter(e => e.human || e === player), bots = entities.filter(e => e.ai);
   if (!MATCH.duo) { if (online() && NET.team && !isArena()) for (const e of hs) e.team = 0; return; }
   let tid = 0;
-  for (let i = 0; i < hs.length; i += 2, tid++) {
-    hs[i].team = tid;
-    if (hs[i + 1]) { hs[i + 1].team = tid; continue; }
-    const b = bots.shift(); if (!b) continue;
-    b.team = tid; b.ai.leader = hs[i]; b.ai.ally = true; b.ai.jumpAt = 2; b.ai.persona = 'soldat';
+  const S = MATCH.size;
+  for (let i = 0; i < hs.length; i += S, tid++) {
+    for (let k = 0; k < S; k++) {
+      if (hs[i + k]) { hs[i + k].team = tid; continue; }
+      const b = bots.shift(); if (!b) continue;          // place vide : un robot allié qui suit le premier joueur de l'équipe
+      b.team = tid; b.ai.leader = hs[i]; b.ai.ally = true; b.ai.jumpAt = 2; b.ai.persona = 'soldat';
+    }
   }
   while (bots.length) {
-    const a = bots.shift(), b = bots.shift();
-    a.team = tid;
-    if (b) { b.team = tid; b.ai.leader = a; b.ai.jumpAt = Math.min(0.97, a.ai.jumpAt + 0.004); b.ai.goal = a.ai.goal.clone().add(new THREE.Vector3(rand(-8, 8), 0, rand(-8, 8))); }
+    const a = bots.shift(); a.team = tid;
+    for (let k = 1; k < S && bots.length; k++) {
+      const b = bots.shift();
+      b.team = tid; b.ai.leader = a; b.ai.jumpAt = Math.min(0.97, a.ai.jumpAt + 0.004 * k); b.ai.goal = a.ai.goal.clone().add(new THREE.Vector3(rand(-8, 8), 0, rand(-8, 8)));
+    }
     tid++;
   }
 }
@@ -6116,7 +6186,7 @@ function moveGround(e, wx, wz, speed, jump, dt) {
   if (!e.onGround && !e.swimming) e.airTop = Math.max(e.airTop ?? e.pos.y, e.pos.y); else if (!wasAir) e.airTop = undefined;
   const drop = wasAir && e.onGround && !e.swimming && e.airTop !== undefined ? e.airTop - e.pos.y : 0;
   if (wasAir && (e.onGround || e.swimming)) e.airTop = undefined;
-  if (drop > (e.ai ? 8 : 6) && gameTime > (e.noFallUntil || 0) && e.alive && (e === player || (e.ai && !isClient())) && !isArena()) {
+  if (drop > (e.ai ? 8 : 6) && !LTM.noFall && gameTime > (e.noFallUntil || 0) && e.alive && (e === player || (e.ai && !isClient())) && !isArena()) {
     const dmg = Math.round((drop - 6) * 5.5);
     applyDamage(e, dmg, null, 'dégâts de chute', false, true);
     if (e === player) { FX.shake = Math.max(FX.shake, Math.min(0.6, dmg / 120)); playSound('hit', 0.7); flashCenter(`Chute : -${dmg} PV`); }
@@ -6451,6 +6521,7 @@ const GUN_SFX = {
   pistol:  { click: 0.5, body: [2050, 1.2, 0.08, 0.72], thump: [175, 62, 0.06, 0.5], tail: [850, 0.4, 0.24] },
   shotgun: { click: 0.65, body: [720, 0.7, 0.24, 1.0], thump: [115, 36, 0.2, 1.0], tail: [420, 0.95, 0.5] },
   sniper:  { click: 0.75, body: [980, 0.8, 0.2, 1.0], thump: [96, 30, 0.22, 1.0], tail: [480, 1.5, 0.6] },
+  plasma:  { click: 0.25, body: [2600, 1.6, 0.09, 0.6], thump: [320, 120, 0.07, 0.45], tail: [1400, 0.3, 0.2] },
   rocket:  { click: 0.3, body: [480, 0.6, 0.4, 0.8], thump: [85, 42, 0.3, 0.6], tail: [340, 1.0, 0.4], whoosh: true },
 };
 const AU_RATE = { t: 0, n: 0 };
@@ -6515,6 +6586,7 @@ function sfx(kind, vol = 1, pos = null) {
     case 'slide': auNoise(out, t, 0.5, 'bandpass', 900, 0.8, 0.25, 0.02, null, 400); break;
     case 'grapple': auNoise(out, t, 0.25, 'bandpass', 2500, 2, 0.25, 0.005, null, 800); auTone(out, t, 'square', 300, 900, 0.18, 0.06); break;
     case 'whoosh': auNoise(out, t, 0.45, 'bandpass', 600, 1, 0.4, 0.02, null, 2200); break;
+    case 'siren': auTone(out, t, 'sawtooth', 620, 980, 0.5, 0.07); auTone(out, t + 0.5, 'sawtooth', 980, 620, 0.5, 0.07); break;
     case 'ping': auTone(out, t, 'sine', 1760, 1760, 0.6, 0.12, 0.001); auTone(out, t + 0.12, 'sine', 2637, 2637, 0.5, 0.06, 0.001); break;
     case 'engine': auNoise(out, t, 0.3, 'lowpass', 300, 2, 0.2, 0.05, AU.brown); break;
   }
@@ -6581,7 +6653,7 @@ function initAmbience() {
     s.connect(fl); fl.connect(g); g.connect(AU.sfx); s.start();
     return { g, fl };
   };
-  AU.amb = { wind: mk(AU.noise, 'bandpass', 700, 0.6), storm: mk(AU.brown, 'lowpass', 220, 0.7), stormHiss: mk(AU.noise, 'bandpass', 2800, 0.5), thunderT: 8 };
+  AU.amb = { wind: mk(AU.noise, 'bandpass', 700, 0.6), storm: mk(AU.brown, 'lowpass', 220, 0.7), stormHiss: mk(AU.noise, 'bandpass', 2800, 0.5), rain: mk(AU.noise, 'highpass', 1800, 0.4), thunderT: 8 };
 }
 function updateAmbience(dt) {
   if (!AU.ctx || !AU.amb) return;
@@ -6605,6 +6677,7 @@ function updateAmbience(dt) {
     }
   }
   A.storm.g.gain.setTargetAtTime(st, t, 0.5); A.stormHiss.g.gain.setTargetAtTime(hiss, t, 0.5);
+  if (A.rain) A.rain.g.gain.setTargetAtTime(playing ? 0.16 * WEATHER.rainK : 0, t, 0.6);
 }
 function updateListener() {
   if (!AU.ctx) return;
@@ -6707,6 +6780,11 @@ function audioFrame(dt) {
 
 
 // --- traînées de balles (rubans lumineux) + éclair de bouche + étincelles à l'impact
+// traceur selon l'arme (le rayon plasma laisse un trait vert)
+function shotTracer(type, a, b) {
+  if (type === 'plasma') { if (a.distanceTo(camera.position) < 260 || b.distanceTo(camera.position) < 260) { FX.beams.tracer(a, b, 0.7, 3.8, 1.4, 0.075); fxMuzzle(a, b); } }
+  else addTracer(a, b, false);
+}
 function addTracer(a, b, impact = true) {
   if (a.distanceTo(camera.position) > 260 && b.distanceTo(camera.position) > 260) return;
   FX.beams.tracer(a, b, 3.2, 2.5, 1.2, 0.045);
@@ -6751,16 +6829,19 @@ function fireWeapon(e, ox, oy, oz, dx, dy, dz, spread) {
       let rx = dx + (Math.random() * 2 - 1) * spread, ry = dy + (Math.random() * 2 - 1) * spread, rz = dz + (Math.random() * 2 - 1) * spread;
       const L = Math.hypot(rx, ry, rz); rx /= L; ry /= L; rz /= L;
       const wd = raycastWorld(ox, oy, oz, rx, ry, rz, d.range);
-      const hit = rayHitEntities(ox, oy, oz, rx, ry, rz, wd, e);
-      const dist = hit ? hit.t : wd;
+      let hit = rayHitEntities(ox, oy, oz, rx, ry, rz, wd, e);
+      const dh = rayHitDrones(ox, oy, oz, rx, ry, rz, hit ? hit.t : wd);
+      if (dh) { hit = null; damageDrone(dh.d, d.dmg * mul, e); }
+      const dist = dh ? dh.t : hit ? hit.t : wd;
       const end = _v.set(ox + rx * dist, oy + ry * dist, oz + rz * dist);
-      if (k < 3) { addTracer(muzzle, end, false); if (online()) netShot(e, w.type, muzzle, end); }
+      if (k < 3) { shotTracer(w.type, muzzle, end); if (online()) netShot(e, w.type, muzzle, end); }
       if (hit) { fxImpact(end, 'bot'); if (k === 0) sfx('impBot', 0.7, end.clone()); }
       if (hit) {
         let dmg = d.dmg * mul * (hit.head ? d.head : 1);
         if (dist > d.range * 0.5) dmg *= 0.75;
         applyDamage(hit.ent, dmg, e, d.name, hit.head);
-      } else if (wd < d.range) {
+      } else if (dh) { if (k === 0) fxImpact(end.clone(), 'bot'); }
+      else if (wd < d.range) {
         const hb = rayHitBox;
         if (hb && hb.struct) damageStructure(hb.struct, d.dmg * mul * 0.8);
         if (k < 3 && fxNear(end, 80)) {
@@ -6778,7 +6859,7 @@ function fireWeapon(e, ox, oy, oz, dx, dy, dz, spread) {
 }
 // ---------- RECUL : chaque arme a sa signature (montée, dérive latérale, secousse, coup de FOV)
 // [montée (rad), dérive (rad), secousse, FOV (°)]
-const RECOIL = { ar: [0.0115, 0.006, 0.022, 0.45], smg: [0.0075, 0.0075, 0.016, 0.3], shotgun: [0.06, 0.014, 0.1, 2.4], sniper: [0.085, 0.012, 0.12, 3], pistol: [0.024, 0.006, 0.035, 0.6], rocket: [0.05, 0.01, 0.14, 2.2] };
+const RECOIL = { ar: [0.0115, 0.006, 0.022, 0.45], smg: [0.0075, 0.0075, 0.016, 0.3], shotgun: [0.06, 0.014, 0.1, 2.4], sniper: [0.085, 0.012, 0.12, 3], pistol: [0.024, 0.006, 0.035, 0.6], rocket: [0.05, 0.01, 0.14, 2.2], plasma: [0.008, 0.004, 0.016, 0.35] };
 const REC = { p: 0, y: 0, lastT: -9 };
 function applyRecoil(type) {
   const R = RECOIL[type]; if (!R) return;
@@ -6841,6 +6922,7 @@ function explode(pos, owner, dmg, radius) {
   }
   fxExplosion(pos, radius);
   sfxBoom(pos, 1);
+  if (UFOEV.ph === 'awake') for (const dr of UFOEV.drones) if (dr.alive && dr.pos.distanceTo(pos) < radius + 0.8) damageDrone(dr, dmg * 0.9, owner);
   for (const e of entities) {
     if (!e.alive || e.mode === 'ship') continue;
     const d = Math.hypot(e.pos.x - pos.x, e.pos.y + 0.9 - pos.y, e.pos.z - pos.z);
@@ -6881,6 +6963,7 @@ function applyDamage(t, dmg, attacker, weaponName, head, storm = false) {
   if (!t.alive || gameOver) return;
   if (attacker && sameTeam(attacker, t)) return;   // pas de tir ami
   if (attacker && attacker !== t) { t.lastHitBy = attacker; t.lastHitT = gameTime; attacker.lastHitTgt = t; attacker.lastHitTgtT = gameTime; }
+  if (t.channel && t.channel.kind === 'ufo' && !storm) { t.channel = null; if (t === player) flashCenter('Piratage interrompu : tu as été touché !'); }
   if (isClient() && t !== player) {     // joueur en ligne : c'est l'hôte qui applique les dégâts aux autres
     if (attacker === player && !storm) { netSend({ t: 'hit', id: t.id, d: r1(dmg), h: !!head, wn: weaponName }); hitFeedback(t, Math.max(1, Math.round(dmg)), head); }
     return;
@@ -6951,7 +7034,668 @@ function reviveAlly(target, by) {
   target.ko = false; target.hp = 30;     // affichage immédiat, la vraie valeur arrive avec le réseau
   addFeed(`${by ? by.name : 'Un coéquipier'} a réanimé ${target.name}`, by === player);
 }
-const DEATH_TEXT = { 'à terre': 'n\'a pas été réanimé à temps', 'chute': 'est tombé de l\'arène', 'dégâts de chute': 's\'est écrasé au sol', 'déconnexion': 'a quitté la partie', 'tempête': 'a été emporté par la tempête', 'train': 'a été percuté par le train', 'métal en fusion': 'est tombé dans le métal en fusion' };
+// ---------- PING : marquer un ennemi, un objet ou un endroit pour son équipe
+const pings = [];                    // { by, kind: 'enemy' | 'item' | 'spot', pos, ent, label, until, el }
+const PING_COL = { enemy: '#ff5a4a', item: '#ffd23f', spot: '#5ff3ff' };
+const PING_ICON = { enemy: '⚠', item: '◆', spot: '▼' };
+const pingVisible = pg => pg.by === player || sameTeam(pg.by, player);
+function chestLabel(c) { return c.kind === 'crate' ? 'Caisse d\'armes' : c.kind === 'ammo' ? 'Munitions' : c.kind === 'drop' ? 'Largage' : 'Coffre'; }
+function doPing() {
+  const e = player;
+  if (!e || !e.alive || gameTime < (e.pingT || 0)) return;
+  e.pingT = gameTime + 0.3;
+  const o = camera.position, d = new THREE.Vector3(); camera.getWorldDirection(d);
+  // ennemi dans le viseur (cône de ~3°, à vue)
+  let ent = null, best = 0.9984;
+  for (const t of entities) {
+    if (!t.alive || t === e || sameTeam(t, e) || t.mode === 'ship') continue;
+    const vx = t.pos.x - o.x, vy = t.pos.y + 1.1 - o.y, vz = t.pos.z - o.z, L = Math.hypot(vx, vy, vz);
+    if (L > 320 || L < 1) continue;
+    const dot = (vx * d.x + vy * d.y + vz * d.z) / L;
+    if (dot <= best) continue;
+    if (raycastWorld(o.x, o.y, o.z, vx / L, vy / L, vz / L, L) < L - 1.5) continue;
+    best = dot; ent = t;
+  }
+  if (ent) { addPing(e, 'enemy', ent.pos, ent, 'Ennemi', true); return; }
+  const dist = raycastWorld(o.x, o.y, o.z, d.x, d.y, d.z, 450);
+  if (dist >= 449) { flashCenter('Vise le sol ou un objet pour placer un marqueur'); return; }
+  const hit = o.clone().addScaledVector(d, dist);
+  let lab = null, bd = 3.2;
+  for (const c of chests) { if (c.opened) continue; const dd = c.pos.distanceTo(hit); if (dd < bd) { bd = dd; lab = chestLabel(c); } }
+  if (!lab) { bd = 2.6; for (const p of pickups) { if (!p.alive) continue; const dd = p.pos.distanceTo(hit); if (dd < bd) { bd = dd; lab = itemName(p.item); } } }
+  addPing(e, lab ? 'item' : 'spot', hit, null, lab || 'Par ici', true);
+}
+function addPing(by, kind, pos, ent, label, local) {
+  for (let i = pings.length - 1; i >= 0; i--) if (pings[i].by === by) { if (pings[i].el) pings[i].el.remove(); pings.splice(i, 1); }
+  const pg = { by, kind, pos: pos.clone(), ent, label, until: gameTime + (kind === 'enemy' ? 6 : 14) };
+  pings.push(pg);
+  if (pingVisible(pg)) {
+    sfx('ping', by === player ? 0.8 : 1);
+    if (by !== player) addFeed(`${by.name} : ${kind === 'enemy' ? 'ennemi repéré !' : label}`);
+  }
+  // les robots de l'équipe réagissent au marqueur
+  for (const b of entities) {
+    if (!b.ai || !b.alive || !sameTeam(b, by)) continue;
+    if (kind === 'enemy') { b.ai.threat = ent; b.ai.threatT = gameTime; b.ai.pingFoe = ent; b.ai.pingFoeT = gameTime + 6; }
+    else b.ai.pingGoal = { x: pos.x, y: pos.y, z: pos.z, until: gameTime + 25 };
+  }
+  if (local && online()) {
+    const msg = { t: 'ping', by: by.id, k: kind, p: [r2(pos.x), r2(pos.y), r2(pos.z)], ent: ent ? ent.id : -1, l: label };
+    if (isClient()) netSend(msg); else netBroadcast(msg);
+  }
+}
+function pingFromNet(m, except) {
+  const by = entities[m.by]; if (!by) return;
+  addPing(by, m.k, new THREE.Vector3().fromArray(m.p), m.ent >= 0 ? entities[m.ent] : null, m.l, false);
+  if (isHost()) netBroadcast(m, except);
+}
+function updatePings() {
+  for (let i = pings.length - 1; i >= 0; i--) {
+    const pg = pings[i];
+    if (pg.ent) { if (!pg.ent.alive) pg.until = Math.min(pg.until, gameTime); else pg.pos.copy(pg.ent.pos); }
+    if (gameTime > pg.until || state !== 'play') { if (pg.el) pg.el.remove(); pings.splice(i, 1); continue; }
+    if (!pingVisible(pg)) continue;
+    if (!pg.el) {
+      pg.el = document.createElement('div'); pg.el.className = 'pingMark ' + pg.kind;
+      pg.el.innerHTML = `<i>${PING_ICON[pg.kind]}</i><b></b><small></small>`;
+      $('dmgLayer').appendChild(pg.el);
+    }
+    _v.set(pg.pos.x, pg.pos.y + (pg.ent ? 2.4 : 1.2), pg.pos.z).project(camera);
+    const behind = _v.z > 1;
+    let sx = (_v.x + 1) / 2 * innerWidth, sy = (1 - _v.y) / 2 * innerHeight;
+    if (behind) { sx = innerWidth - sx; sy = innerHeight - 40; }
+    sx = Math.max(30, Math.min(innerWidth - 30, sx)); sy = Math.max(40, Math.min(innerHeight - 40, sy));
+    pg.el.style.left = sx + 'px'; pg.el.style.top = sy + 'px';
+    const ref = player.alive ? player.pos : camera.position;
+    pg.el.children[1].textContent = pg.label + (pg.by !== player ? ` · ${pg.by.name}` : '');
+    pg.el.children[2].textContent = Math.round(Math.hypot(pg.pos.x - ref.x, pg.pos.y - ref.y, pg.pos.z - ref.z)) + ' m';
+  }
+}
+function drawPings(ctx, toS, r) {
+  for (const pg of pings) {
+    if (!pingVisible(pg)) continue;
+    const [x, y] = toS(pg.pos.x, pg.pos.z);
+    ctx.fillStyle = PING_COL[pg.kind]; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x, y - r * 1.6); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r * 1.6); ctx.lineTo(x - r, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+}
+
+// ---------- LARGAGES DE RAVITAILLEMENT : une caisse descend en parachute dans la zone sûre (butin légendaire)
+const supplyDrops = [];              // { id, x, z, gy, t0, mesh, chute, flare, landed, c }
+const DROP_FALL = 26, DROP_H = 140;
+let dropSeq = 0, dropPhaseDone = -1;
+const dropMats = {
+  crate: new THREE.MeshLambertMaterial({ color: 0x2f6bff, emissive: 0x2f6bff, emissiveIntensity: 0.35 }),
+  stripe: new THREE.MeshLambertMaterial({ color: 0xf2f4f8 }),
+  chuteA: new THREE.MeshLambertMaterial({ color: 0xff6b35, side: THREE.DoubleSide }),
+  chuteB: new THREE.MeshLambertMaterial({ color: 0xf2f4f8, side: THREE.DoubleSide }),
+  flare: new THREE.MeshBasicMaterial({ color: 0x4fa8ff, transparent: true, opacity: 0.28, depthWrite: false }),
+  open: new THREE.MeshLambertMaterial({ color: 0x24314a }),
+};
+const dropCrateGeo = new THREE.BoxGeometry(1.3, 1.1, 1.3), dropStripeGeo = new THREE.BoxGeometry(1.34, 0.16, 1.34);
+function dropCrateGroup() {
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(dropCrateGeo, dropMats.crate); b.position.y = 0.55; g.add(b);
+  for (const y of [0.25, 0.85]) { const s = new THREE.Mesh(dropStripeGeo, dropMats.stripe); s.position.y = y; g.add(s); }
+  return g;
+}
+function buildDropMesh() {
+  const g = new THREE.Group();
+  g.add(dropCrateGroup());
+  // parachute : dôme en quartiers orange / blanc + suspentes
+  const chute = new THREE.Group();
+  for (let k = 0; k < 8; k++) {
+    const q = new THREE.Mesh(new THREE.SphereGeometry(3.4, 4, 5, k * Math.PI / 4, Math.PI / 4, 0, Math.PI / 2.6), k % 2 ? dropMats.chuteA : dropMats.chuteB);
+    chute.add(q);
+  }
+  chute.position.y = 6.4; chute.scale.y = 0.75;
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x222222 });
+  const pts = [];
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; pts.push(new THREE.Vector3(0, 1.1, 0), new THREE.Vector3(Math.cos(a) * 2.7, 6.0, Math.sin(a) * 2.7)); }
+  chute.userData.lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lineMat);
+  g.add(chute, chute.userData.lines);
+  scene.add(g);
+  return { g, chute };
+}
+function pickDropSpot() {
+  const c = storm.next && storm.next.r > 0 ? storm.next : storm.cur;
+  for (let k = 0; k < 60; k++) {
+    const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * c.r * 0.75;
+    const x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d, g = groundHeight(x, z);
+    if (g < 2.5 || waterLevelAt(x, z) > g) continue;
+    if (landingY(x, g + 60, z) > g + 0.4) continue;            // pas sur un toit
+    if (pointBlocked(x, g + 0.8, z, 1.2)) continue;
+    return [x, z, g];
+  }
+  return null;
+}
+function spawnSupplyDrop(id, x, z, gy, t0) {
+  const { g, chute } = buildDropMesh();
+  const flare = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 120, 10, 1, true), dropMats.flare);
+  flare.position.set(x, gy + 60, z); scene.add(flare);
+  const d = { id, x, z, gy, t0, mesh: g, chute, flare, landed: false, c: null };
+  supplyDrops.push(d);
+  if (player && state === 'play') {
+    flashCenter('📦 LARGAGE EN APPROCHE ! Repère bleu sur la carte');
+    sfx('uiBig', 0.8);
+    addFeed('📦 Un largage de ravitaillement descend sur l\'île');
+  }
+  return d;
+}
+function updateSupplyDrops(dt) {
+  // l'hôte (ou le solo) décide : un largage au début des phases 1, 2 et 3 de la tempête
+  if (!isClient() && !isArena() && !gameOver && storm.phase >= 1 && storm.phase <= 3 && storm.phase !== dropPhaseDone && !storm.shrinking) {
+    dropPhaseDone = storm.phase;
+    const s = pickDropSpot();
+    if (s) {
+      const id = ++dropSeq;
+      spawnSupplyDrop(id, s[0], s[1], s[2], gameTime);
+      if (isHost()) netBroadcast({ t: 'sdrop', id, x: r2(s[0]), z: r2(s[1]), y: r2(s[2]), t0: r2(gameTime) });
+    }
+  }
+  for (const d of supplyDrops) {
+    if (d.landed) {
+      if (d.flare && d.c && d.c.opened) { scene.remove(d.flare); d.flare = null; }
+      if (d.flare) d.flare.material.opacity = 0.2 + Math.sin(gameTime * 3) * 0.08;
+      continue;
+    }
+    const u = Math.min(1, (gameTime - d.t0) / DROP_FALL);
+    const y = d.gy + DROP_H * (1 - u);
+    d.mesh.position.set(d.x + Math.sin(gameTime * 0.7 + d.id) * 1.5 * (1 - u), y, d.z + Math.cos(gameTime * 0.6 + d.id) * 1.5 * (1 - u));
+    d.mesh.rotation.y += dt * 0.3;
+    d.mesh.rotation.z = Math.sin(gameTime * 1.3) * 0.06 * (1 - u);
+    if (u >= 1) {                                    // il touche le sol : devient un conteneur qu'on ouvre comme un coffre
+      d.landed = true;
+      scene.remove(d.mesh);
+      addContainer('drop', d.x, d.gy, d.z, null, true);
+      d.c = chests[chests.length - 1]; d.c.ci = chests.length - 1;
+      addPuff(_v.set(d.x, d.gy + 0.6, d.z), 0xd8d2c4, 2.4, 0.8);
+      sfx('land', 1.2, _v.clone());
+      for (const b of entities) if (b.ai && b.alive && b.mode === 'ground' && Math.hypot(b.pos.x - d.x, b.pos.z - d.z) < 230) b.ai.noise = { x: d.x, z: d.z, t: gameTime };
+    }
+  }
+}
+function drawSupplyDrops(ctx, toS, r) {
+  for (const d of supplyDrops) {
+    if (d.c && d.c.opened) continue;
+    const [x, y] = toS(d.x, d.z);
+    const pul = 1 + 0.25 * Math.sin(gameTime * 5);
+    ctx.fillStyle = '#2f6bff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+    ctx.fillRect(x - r * pul, y - r * pul, r * 2 * pul, r * 2 * pul); ctx.strokeRect(x - r * pul, y - r * pul, r * 2 * pul, r * 2 * pul);
+    if (!d.landed) { ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(r * 2.4)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText(Math.ceil(d.t0 + DROP_FALL - gameTime) + ' s', x, y - r * 2.2); }
+  }
+}
+
+// ---------- RÉVEIL DE LA SOUCOUPE : en cours de partie elle se rallume, des drones la gardent, on pirate la salle de commandement
+const UFOEV = { ph: 'idle', wakeAt: -1, t0: 0, drones: [], beam: null, glow: null, sendT: 0, lasers: [], checked: false };
+const droneMats = {
+  body: new THREE.MeshLambertMaterial({ color: 0x8f98a4 }),
+  dark: new THREE.MeshLambertMaterial({ color: 0x2d3240 }),
+  eye: new THREE.MeshBasicMaterial({ color: 0xff3048 }),
+  ring: new THREE.MeshBasicMaterial({ color: 0xff4fd8 }),
+};
+const droneGeos = { body: new THREE.CylinderGeometry(0.75, 0.45, 0.32, 14), top: new THREE.SphereGeometry(0.42, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), eye: new THREE.SphereGeometry(0.17, 10, 8), ring: new THREE.TorusGeometry(0.82, 0.05, 6, 24).rotateX(Math.PI / 2) };
+function droneMesh() {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(droneGeos.body, droneMats.body));
+  const t = new THREE.Mesh(droneGeos.top, droneMats.dark); t.position.y = 0.14; g.add(t);
+  const r = new THREE.Mesh(droneGeos.ring, droneMats.ring); g.add(r);
+  const e = new THREE.Mesh(droneGeos.eye, droneMats.eye); e.position.set(0, -0.1, -0.62); g.add(e);
+  g.userData.ring = r;
+  scene.add(g);
+  return g;
+}
+const ufoHack = () => { const p = UFO.p; return new THREE.Vector3(p.x, p.ufo.yU, p.z); };
+function ufoInSafeZone() {
+  const p = UFO.p, n = storm.next && storm.next.r > 0 ? storm.next : storm.cur;
+  return Math.hypot(p.x - n.x, p.z - n.z) < n.r - 25;
+}
+function ufoVisuals(on) {
+  const p = UFO.p;
+  if (on && !UFOEV.beam) {
+    UFOEV.beam = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 5, 260, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xff4fd8, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+    UFOEV.beam.position.set(p.x, p.ufo.yR + 130, p.z); scene.add(UFOEV.beam);
+    UFOEV.glow = new THREE.Mesh(new THREE.TorusGeometry(15.5, 0.35, 8, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4fd8 }));
+    UFOEV.glow.position.set(p.x, p.ufo.yR + 1.5, p.z); scene.add(UFOEV.glow);
+  }
+  if (!on) { for (const k of ['beam', 'glow']) if (UFOEV[k]) { scene.remove(UFOEV[k]); UFOEV[k] = null; } }
+}
+function spawnUfoDrones() {
+  const p = UFO.p, { yU, yR } = p.ufo;
+  const homes = [[8, yU + 3.0, 0], [8, yU + 3.0, Math.PI], [24, yR + 6, 0.5], [24, yR + 6, 2.6], [24, yR + 6, 4.7]];
+  UFOEV.drones = homes.map(([r, y, a], i) => ({ i, r, y, a0: a, a, hp: 160, alive: true, pos: new THREE.Vector3(p.x + Math.cos(a) * r, y, p.z + Math.sin(a) * r), mesh: droneMesh(), nextShot: gameTime + 2 + i * 0.3, target: null, tgtT: 0 }));
+}
+function ufoWake() {
+  UFOEV.ph = 'awake'; UFOEV.t0 = gameTime;
+  ufoVisuals(true);
+  if (!UFOEV.drones.length) spawnUfoDrones();
+  if (player && state === 'play') { flashCenter('🛸 LA SOUCOUPE SE RÉVEILLE ! Pirate sa salle de commandement pour une arme unique'); sfx('uiBig', 1); addFeed('🛸 La soucoupe s\'est rallumée : des drones la gardent'); }
+  if (isHost()) netBroadcast({ t: 'ufo', ph: 'awake' });
+  // les robots les plus téméraires y vont
+  if (!isClient()) for (const b of entities) if (b.ai && b.alive && !b.ai.ally && (b.ai.persona === 'agressif' || Math.random() < 0.25) && Math.hypot(b.pos.x - UFO.p.x, b.pos.z - UFO.p.z) < 260) b.ai.ufoGo = true;
+}
+function ufoDone(by) {
+  UFOEV.ph = 'done';
+  for (const d of UFOEV.drones) if (d.alive) killDrone(d, true);
+  ufoVisuals(false);
+  const h = ufoHack();
+  if (!isClient()) {
+    spawnPickup(makeWeapon('plasma', 5), h.x + 1.2, h.y, h.z);
+    spawnPickup(makeAmmo('medium', 120), h.x - 1.2, h.y, h.z);
+    spawnPickup(makeHeal('bigshield'), h.x, h.y, h.z + 1.2);
+    spawnPickup(makeHeal('medkit'), h.x, h.y, h.z - 1.2);
+    if (isHost()) netBroadcast({ t: 'ufo', ph: 'done', by: by ? by.id : -1 });
+  }
+  addFeed(`🛸 ${by ? by.name : 'Quelqu\'un'} a piraté la soucoupe : le Rayon plasma est apparu !`, by === player);
+  if (by === player) { flashCenter('SOUCOUPE PIRATÉE ! Le Rayon plasma mythique est à tes pieds'); sfx('chest', 1.2); }
+  addPuff(_v.copy(h).add(_v2.set(0, 1.5, 0)), 0x7dff6a, 3, 1);
+}
+function ufoHacked(e) {
+  if (UFOEV.ph !== 'awake') return;
+  if (isClient()) { netSend({ t: 'ufohack' }); return; }
+  ufoDone(e);
+}
+function killDrone(d, quiet) {
+  d.alive = false; d.hp = 0;
+  scene.remove(d.mesh);
+  fxExplosion(d.pos.clone(), 2.5);
+  if (!quiet) sfxBoom(d.pos.clone(), 0.6);
+  if (!isClient() && !quiet && Math.random() < 0.6) spawnDrop(Math.random() < 0.5 ? makeHeal('smallshield') : makeAmmo('medium', 30), d.pos.x, d.pos.y, d.pos.z);
+}
+function damageDrone(d, dmg, by) {
+  if (!d.alive) return;
+  if (isClient()) { netSend({ t: 'dhit', i: d.i, d: Math.round(dmg) }); if (by === player) hitMarker('body'); return; }
+  d.hp -= dmg;
+  if (by === player) hitMarker(d.hp <= 0 ? 'kill' : 'body');
+  if (d.hp <= 0) { killDrone(d); if (by) addFeed(`${by.name} a abattu un drone de la soucoupe`, by === player); }
+  else if (by) { d.target = by; d.tgtT = gameTime + 4; }
+}
+// rayon contre les drones (sphère de 0,9 m)
+function rayHitDrones(ox, oy, oz, dx, dy, dz, maxD) {
+  if (UFOEV.ph !== 'awake') return null;
+  let best = null, bt = maxD;
+  for (const d of UFOEV.drones) {
+    if (!d.alive) continue;
+    const px = d.pos.x - ox, py = d.pos.y - oy, pz = d.pos.z - oz, t = px * dx + py * dy + pz * dz;
+    if (t < 0 || t > bt) continue;
+    const q2 = px * px + py * py + pz * pz - t * t;
+    if (q2 < 0.9 * 0.9) { bt = t; best = d; }
+  }
+  return best ? { d: best, t: bt } : null;
+}
+function updateUfoEvent(dt) {
+  if (isArena() || !UFO.p || !UFO.p.ufo) return;
+  // l'hôte (ou le solo) décide : au début de la phase 1, si la soucoupe est dans la zone sûre, elle se réveille 40 s plus tard
+  if (!isClient() && UFOEV.ph === 'idle') {
+    if (!UFOEV.checked && storm.phase >= 1 && !storm.shrinking) { UFOEV.checked = true; if (ufoInSafeZone() && !LTM.noEvents) UFOEV.wakeAt = gameTime + 40; }
+    if (UFOEV.wakeAt > 0 && gameTime >= UFOEV.wakeAt) ufoWake();
+  }
+  if (UFOEV.ph !== 'awake') return;
+  if (UFOEV.glow) { UFOEV.glow.material.color.setHSL(0.86 + Math.sin(gameTime * 2) * 0.04, 1, 0.6); UFOEV.beam.material.opacity = 0.16 + Math.sin(gameTime * 3) * 0.07; }
+  const p = UFO.p;
+  for (const d of UFOEV.drones) {
+    if (!d.alive) continue;
+    d.mesh.userData.ring.rotation.y += dt * 4;
+    if (isClient()) { if (d.net) d.pos.lerp(d.net, 1 - Math.exp(-8 * dt)); }
+    else {
+      d.a += dt * (d.r < 12 ? 0.35 : 0.18);
+      d.pos.set(p.x + Math.cos(d.a) * d.r, d.y + Math.sin(gameTime * 1.7 + d.i) * 0.5, p.z + Math.sin(d.a) * d.r);
+      // cible : celui qui l'a touché, sinon le plus proche à vue (38 m)
+      if (!d.target || !d.target.alive || gameTime > d.tgtT) {
+        d.target = null; let bd = 38;
+        for (const e of entities) {
+          if (!e.alive || e.mode === 'ship' || e.mode === 'fall') continue;
+          const dd = e.pos.distanceTo(d.pos); if (dd >= bd) continue;
+          const vx = e.pos.x - d.pos.x, vy = e.pos.y + 1.1 - d.pos.y, vz = e.pos.z - d.pos.z;
+          if (raycastWorld(d.pos.x, d.pos.y, d.pos.z, vx / dd, vy / dd, vz / dd, dd) < dd - 1.2) continue;
+          bd = dd; d.target = e; d.tgtT = gameTime + 3;
+        }
+      }
+      if (d.target && gameTime >= d.nextShot) {
+        d.nextShot = gameTime + 0.55 + Math.random() * 0.3;
+        const t = d.target, dist = t.pos.distanceTo(d.pos);
+        const moving = Math.hypot(t.vel.x, t.vel.z) > 4;
+        const hit = Math.random() < (moving ? 0.35 : 0.6) * (dist < 15 ? 1.2 : 1);
+        const end = new THREE.Vector3(t.pos.x + (hit ? 0 : (Math.random() - 0.5) * 3), t.pos.y + 1.1 + (hit ? 0 : (Math.random() - 0.3) * 2), t.pos.z + (hit ? 0 : (Math.random() - 0.5) * 3));
+        droneLaser(d.pos, end);
+        UFOEV.lasers.push([d.pos.x, d.pos.y, d.pos.z, end.x, end.y, end.z].map(r2));
+        if (hit) applyDamage(t, 8, null, 'drone de la soucoupe', false);
+      }
+    }
+    d.mesh.position.copy(d.pos);
+    const tg = d.target && d.target.alive ? d.target.pos : null;
+    if (tg) d.mesh.rotation.y = Math.atan2(-(tg.x - d.pos.x), -(tg.z - d.pos.z)); else d.mesh.rotation.y = -d.a;
+  }
+  if (isHost() && (UFOEV.sendT -= dt) <= 0) {
+    UFOEV.sendT = 0.15;
+    netBroadcast({ t: 'drones', s: UFOEV.drones.map(d => [r2(d.pos.x), r2(d.pos.y), r2(d.pos.z), d.alive ? Math.max(1, Math.round(d.hp)) : 0]), l: UFOEV.lasers });
+    UFOEV.lasers = [];
+  } else if (!isHost()) UFOEV.lasers.length = 0;
+}
+function droneLaser(a, b) {
+  if (a.distanceTo(camera.position) < 200 || b.distanceTo(camera.position) < 200) FX.beams.tracer(a, b, 4.2, 0.4, 0.8, 0.06);
+  if (a.distanceTo(camera.position) < 60) sfxGun('plasma', a.clone(), 0.35);
+}
+function dronesFromNet(m) {
+  if (UFOEV.ph !== 'awake') return;
+  if (!UFOEV.drones.length) spawnUfoDrones();
+  m.s.forEach(([x, y, z, hp], i) => {
+    const d = UFOEV.drones[i]; if (!d || !d.alive) return;
+    if (hp <= 0) { killDrone(d); return; }
+    d.hp = hp; (d.net || (d.net = new THREE.Vector3())).set(x, y, z);
+  });
+  for (const l of m.l || []) droneLaser(new THREE.Vector3(l[0], l[1], l[2]), new THREE.Vector3(l[3], l[4], l[5]));
+}
+function drawUfoEvent(ctx, toS, r) {
+  if (UFOEV.ph !== 'awake') return;
+  const [x, y] = toS(UFO.p.x, UFO.p.z);
+  ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(x, y, r * (2.2 + Math.sin(gameTime * 4) * 0.4), 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#ff4fd8'; ctx.font = `bold ${Math.round(r * 2.6)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('🛸', x, y + r);
+}
+
+// ---------- BANQUE DE NÉO-VERRE : façade à colonnes, hall, comptoir, salle forte au fond
+const BANK = { built: false, panels: [], hacked: [false, false, false], until: 0, lock: 0, open: false, door: null, doorCol: null, doorT: 0, lights: [], sirenT: 0, x: 0, z: 0, y: 0, reward: false };
+const bankLightMat = new THREE.MeshBasicMaterial({ color: 0x551010 });
+function buildBank(x, y0, z, zone, plaza) {
+  const w = 16, d = 14, hw = w / 2, hd = d / 2, H = 7, t = 0.4;
+  const STONE = 0xe6dcc8, TRIM = 0xc9b98f, STEEL = 0x5a6270, GOLD = 0xe0b53a;
+  BANK.x = x; BANK.z = z; BANK.y = y0; BANK.built = true;
+  box(x, y0 - 0.25, z, w, 0.6, d, 0xb8ad97);                                   // dalle
+  // façade nord (côté place) : grande porte au centre
+  const dw = 3.2, dh = 3.4, lw = hw - dw / 2;
+  box(x - hw + lw / 2, y0 + H / 2, z - hd + t / 2, lw, H, t, STONE);
+  box(x + hw - lw / 2, y0 + H / 2, z - hd + t / 2, lw, H, t, STONE);
+  box(x, y0 + dh + (H - dh) / 2, z - hd + t / 2, dw, H - dh, t, STONE);
+  box(x, y0 + H / 2, z + hd - t / 2, w, H, t, STONE);                         // murs pleins
+  box(x - hw + t / 2, y0 + H / 2, z, t, H, d - 2 * t, STONE);
+  box(x + hw - t / 2, y0 + H / 2, z, t, H, d - 2 * t, STONE);
+  box(x, y0 + H + 0.2, z, w + 0.6, 0.4, d + 0.6, TRIM);                         // toit
+  box(x, y0 + H + 0.75, z - hd - 0.6, w + 1.2, 0.7, 1.6, TRIM, false);        // fronton
+  box(x, y0 + H + 1.35, z - hd - 0.3, w * 0.75, 0.5, 0.8, TRIM, false);
+  glowBox(x, y0 + H - 0.9, z - hd - 0.08, 7, 0.9, 0.08, GOLD, zone);           // enseigne dorée
+  { const c = document.createElement('canvas'); c.width = 512; c.height = 72; const g = c.getContext('2d');
+    g.fillStyle = '#e0b53a'; g.fillRect(0, 0, 512, 72); g.fillStyle = '#3a2a10'; g.font = 'bold 52px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('B A N Q U E', 256, 38);
+    const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 0.85), new THREE.MeshBasicMaterial({ map: tx })); sign.position.set(x, y0 + H - 0.9, z - hd - 0.13); sign.rotation.y = Math.PI; scene.add(sign); }
+  // perron et colonnes
+  box(x, y0 + 0.15, z - hd - 1.6, w * 0.8, 0.3, 2.4, TRIM);
+  for (let k = 0; k < 6; k++) { const cx = x - hw + 1.6 + k * (w - 3.2) / 5; if (Math.abs(cx - x) < 2) continue; cylinder(cx, y0 + 0.3, z - hd - 1.6, 0.45, H - 0.3, 0xf2ece0); }
+  // gyrophares de l'alarme sur la façade
+  for (const s of [-1, 1]) { const m = new THREE.Mesh(boxGeo(0.6, 0.35, 0.35), bankLightMat); m.position.set(x + s * 5.5, y0 + H - 0.4, z - hd - 0.25); scene.add(m); BANK.lights.push(m); }
+  // hall : comptoir avec un passage
+  box(x - 4.2, y0 + 0.55, z - 0.5, 6.4, 1.1, 0.8, 0x6b4b2c); box(x + 4.2, y0 + 0.55, z - 0.5, 6.4, 1.1, 0.8, 0x6b4b2c);
+  box(x - 4.2, y0 + 1.12, z - 0.5, 6.4, 0.06, 0.9, 0x3a2a1a, false); box(x + 4.2, y0 + 1.12, z - 0.5, 6.4, 0.06, 0.9, 0x3a2a1a, false);
+  // salle forte : murs d'acier, porte ronde
+  const vz0 = z + 1.6, vz1 = z + hd - t, vx = 4.2;
+  box(x - vx, y0 + H / 2, (vz0 + vz1) / 2, 0.8, H, vz1 - vz0, STEEL);
+  box(x + vx, y0 + H / 2, (vz0 + vz1) / 2, 0.8, H, vz1 - vz0, STEEL);
+  box(x - 2.6, y0 + H / 2, vz0, 2.4, H, 0.8, STEEL); box(x + 2.6, y0 + H / 2, vz0, 2.4, H, 0.8, STEEL);
+  box(x, y0 + 3 + (H - 3) / 2, vz0, 2.8, H - 3, 0.8, STEEL);
+  box(x, y0 + 0.06, (vz0 + vz1) / 2, 2 * vx, 0.12, vz1 - vz0, 0x3a3f47, false);
+  // porte blindée (mobile) : disque + volant + collision
+  const door = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 0.5, 32).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x8a939e }));
+  door.add(disc);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.3, 12).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: GOLD })); hub.position.z = -0.35; door.add(hub);
+  for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(boxGeo(1.4, 0.09, 0.09), new THREE.MeshLambertMaterial({ color: GOLD })); sp.rotation.z = k * Math.PI / 3; sp.position.z = -0.4; door.add(sp); }
+  door.position.set(x, y0 + 1.5, vz0 - 0.2); scene.add(door);
+  BANK.door = door; BANK.doorX0 = x;
+  BANK.doorCol = addCollider(x - 1.45, y0, vz0 - 0.5, x + 1.45, y0 + 3, vz0 + 0.4);
+  // lingots dans la salle forte
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3 - i; j++) box(x - 2.4 + j * 0.62 + i * 0.31, y0 + 0.12 + i * 0.22, vz1 - 1.0, 0.55, 0.2, 0.3, GOLD, false);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3 - i; j++) box(x + 1.2 + j * 0.62 + i * 0.31, y0 + 0.12 + i * 0.22, vz1 - 1.0, 0.55, 0.2, 0.3, GOLD, false);
+  // butin : coffres riches dans la salle forte (inaccessibles avant le casse), coffre normal dans le hall
+  const nav = { entry: { x, z: z - hd - 3 }, inside: { x, z: z - hd + 1.8 }, bounds: { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd } };
+  chestSpots.push({ x: x - 2.4, y: y0 + 0.05, z: vz1 - 2.4, nav: null, reachable: false, rich: true, force: 'shotgun', vault: true });
+  chestSpots.push({ x: x + 2.4, y: y0 + 0.05, z: vz1 - 2.4, nav: null, reachable: false, rich: true, force: 'ar', vault: true });
+  chestSpots.push({ x: x + hw - 1.4, y: y0 + 0.05, z: z - 2.6, nav, reachable: true });
+  lootSpots.push({ x: x - hw + 1.6, y: y0 + 0.05, z: z - 2.6 });
+  // trois panneaux d'alarme : dans le hall, et de chaque côté de la place
+  addBankPanel(x - hw + 1.0, z - 4.2, y0, -Math.PI / 2);
+  addBankPanel(plaza.x - 21, plaza.z - 4, plaza.y, Math.PI / 2);
+  addBankPanel(plaza.x + 21, plaza.z + 4, plaza.y, -Math.PI / 2);
+}
+function addBankPanel(x, z, y0, rotY) {
+  rbox(x, y0 + 0.75, z, 0.9, 1.5, 0.45, rotY, 0x2b2f36);
+  const scr = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ color: 0xffb22e }));
+  scr.position.set(x - Math.sin(rotY) * 0.25, y0 + 1.25, z - Math.cos(rotY) * 0.25);
+  scr.rotation.set(-0.2, rotY, 0, 'YXZ'); scene.add(scr);
+  BANK.panels.push({ pos: new THREE.Vector3(x, y0, z), screen: scr });
+}
+function bankState() { return { h: BANK.hacked.map(Number), u: r2(BANK.until), l: r2(BANK.lock), o: BANK.open ? 1 : 0 }; }
+function bankBroadcast() { if (isHost()) netBroadcast({ t: 'bank', ...bankState() }); }
+function bankHack(e, i) {
+  if (BANK.open || gameTime < BANK.lock || BANK.hacked[i]) return;
+  if (isClient()) { netSend({ t: 'bankHack', i }); return; }
+  const first = !BANK.hacked.some(Boolean);
+  BANK.hacked[i] = true;
+  if (first) {
+    BANK.until = gameTime + 60;
+    bankAlarm(e);
+  }
+  const n = BANK.hacked.filter(Boolean).length;
+  if (e === player || sameTeam(e, player)) flashCenter(n < 3 ? `Panneau d'alarme ${n}/3 piraté · ${Math.ceil(BANK.until - gameTime)} s pour les autres` : 'COFFRE-FORT DÉVERROUILLÉ !');
+  if (n === 3) bankOpen(e);
+  bankBroadcast();
+}
+function bankAlarm(e) {
+  if (player && state === 'play') { flashCenter('🚨 ALARME À LA BANQUE DE NÉO-VERRE !'); addFeed(`🚨 ${e ? e.name : 'Quelqu\'un'} braque la banque de Néo-Verre`, e === player); }
+  if (!isClient()) for (const b of entities) if (b.ai && b.alive && b.mode === 'ground' && Math.hypot(b.pos.x - BANK.x, b.pos.z - BANK.z) < 300) b.ai.noise = { x: BANK.x, z: BANK.z - 10, t: gameTime };
+}
+function bankOpen(e) {
+  BANK.open = true; BANK.doorT = 0;
+  removeCollider(BANK.doorCol);
+  for (const c of chests) if (c.vault) c.reachable = true;
+  if (player && state === 'play') { flashCenter('💰 LE COFFRE-FORT DE LA BANQUE EST OUVERT !'); addFeed(`💰 ${e ? e.name : 'Quelqu\'un'} a ouvert le coffre-fort de la banque`, e === player); }
+  if (e && (e === player || sameTeam(e, player)) && !BANK.reward) {         // le casse rapporte des Boulons à l'équipe
+    BANK.reward = true; profile.boulons += 150; saveProfile(); toast('Casse réussi : +150 Boulons'); sfx('chest', 1.3);
+  }
+  if (!isClient()) spawnPickup(makeWeapon(weighted([['sniper', 1], ['rocket', 1], ['smg', 1]], Math.random), 4), BANK.x, BANK.y + 0.05, BANK.z + 4.2);
+}
+function bankFromNet(m) {
+  const wasOpen = BANK.open, wasAlarm = BANK.hacked.some(Boolean);
+  BANK.hacked = m.h.map(Boolean); BANK.until = m.u; BANK.lock = m.l;
+  if (!wasAlarm && BANK.hacked.some(Boolean)) bankAlarm(null);
+  if (m.o && !wasOpen) bankOpen(null);
+}
+function updateBank(dt) {
+  if (!BANK.built) return;
+  const alarm = !BANK.open && BANK.hacked.some(Boolean);
+  if (alarm && !isClient() && gameTime > BANK.until) {        // trop lent : l'alarme se coupe, panneaux bloqués 30 s
+    BANK.hacked = [false, false, false]; BANK.lock = gameTime + 30;
+    if (player) addFeed('Banque : le casse a échoué, les panneaux sont verrouillés 30 s');
+    bankBroadcast();
+  }
+  BANK.panels.forEach((pn, i) => pn.screen.material.color.setHex(BANK.open ? 0x3bbd5a : BANK.hacked[i] ? 0x3bbd5a : gameTime < BANK.lock ? 0x555555 : alarm && Math.floor(gameTime * 3) % 2 ? 0xff3030 : 0xffb22e));
+  const on = alarm && Math.floor(gameTime * 4) % 2 === 0;
+  bankLightMat.color.setHex(alarm ? (on ? 0xff2020 : 0x551010) : 0x551010);
+  if (alarm && (BANK.sirenT -= dt) <= 0 && player) {
+    BANK.sirenT = 1.1;
+    const d = Math.hypot(camera.position.x - BANK.x, camera.position.z - BANK.z);
+    if (d < 180) sfx('siren', Math.max(0.15, 1 - d / 180), new THREE.Vector3(BANK.x, BANK.y + 6, BANK.z));
+  }
+  if (BANK.open && BANK.doorT < 1) {                 // la porte pivote et s'écarte
+    BANK.doorT = Math.min(1, BANK.doorT + dt / 2.2);
+    BANK.door.position.x = BANK.doorX0 - 2.6 * BANK.doorT;
+    BANK.door.rotation.z = -BANK.doorT * 2.2;
+  }
+}
+function drawBank(ctx, toS, r) {
+  if (!BANK.built || BANK.open || !BANK.hacked.some(Boolean)) return;
+  const [x, y] = toS(BANK.x, BANK.z);
+  ctx.fillStyle = Math.floor(gameTime * 3) % 2 ? '#ff3030' : '#ffb22e';
+  ctx.font = `bold ${Math.round(r * 3)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('🚨', x, y + r);
+}
+const nearBankPanel = e => { for (let i = 0; i < BANK.panels.length; i++) { const pn = BANK.panels[i]; if (Math.hypot(pn.pos.x - e.pos.x, (pn.pos.y - e.pos.y) * 0.5, pn.pos.z - e.pos.z) < 2.3) return i; } return -1; };
+
+// ---------- MÉTÉO : ciel clair, pluie ou brouillard (réduit la visibilité, y compris celle des robots)
+const WEATHER_TYPES = { clair: { name: 'Ciel clair', icon: '☀️' }, pluie: { name: 'Pluie', icon: '🌧️' }, brouillard: { name: 'Brouillard', icon: '🌫️' } };
+WEATHER.rain = null; WEATHER.rainPos = null;
+function pickWeather() {
+  if (LTM.id === 'lune') return 'clair';
+  const r = Math.random();
+  return r < 0.5 ? 'clair' : r < 0.78 ? 'pluie' : 'brouillard';
+}
+function setWeather(kind, announce) {
+  if (!WEATHER_TYPES[kind] || kind === WEATHER.kind) return;
+  WEATHER.kind = kind;
+  if (isHost()) netBroadcast({ t: 'weather', k: kind });
+  if (announce && player && state === 'play') addFeed(`${WEATHER_TYPES[kind].icon} Météo : ${kind === 'pluie' ? 'la pluie se met à tomber' : kind === 'brouillard' ? 'un épais brouillard tombe sur l\'île' : 'le ciel se dégage'}`);
+}
+const weatherSight = () => 1 - 0.5 * WEATHER.fogK - 0.22 * WEATHER.rainK;
+function buildRain() {
+  const N = 2600, pos = new Float32Array(N * 6), sp = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const x = (Math.random() - 0.5) * 90, y = Math.random() * 50 - 10, z = (Math.random() - 0.5) * 90; pos.set([x, y, z, x + 0.05, y + 0.9, z + 0.03], i * 6); sp[i] = 24 + Math.random() * 10; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xc8d6ea, transparent: true, opacity: 0.0, depthWrite: false, fog: false }));
+  m.frustumCulled = false; m.renderOrder = 4;
+  scene.add(m);
+  WEATHER.rain = m; WEATHER.speed = sp;
+}
+function updateWeather(dt) {
+  const playing = state === 'play';
+  const tr = 1 - Math.exp(-dt / 6);                     // transitions douces (~20 s)
+  WEATHER.rainK += ((playing && WEATHER.kind === 'pluie' ? 1 : 0) - WEATHER.rainK) * tr;
+  WEATHER.fogK += ((playing && WEATHER.kind === 'brouillard' ? 1 : 0) - WEATHER.fogK) * tr;
+  // le changement de temps en cours de partie (hôte / solo) : au début de la phase 2, une chance sur deux
+  if (playing && !isClient() && !isArena() && storm.phase === 2 && !WEATHER.changed) {
+    WEATHER.changed = true;
+    if (Math.random() < 0.5) setWeather(WEATHER.kind === 'clair' ? (Math.random() < 0.6 ? 'pluie' : 'brouillard') : 'clair', true);
+  }
+  if (WEATHER.rainK > 0.01) {
+    if (!WEATHER.rain) buildRain();
+    const R = WEATHER.rain, a = R.geometry.attributes.position.array, c = camera.position, sp = WEATHER.speed;
+    R.visible = true; R.material.opacity = 0.5 * WEATHER.rainK;
+    R.position.set(Math.round(c.x / 30) * 30, c.y, Math.round(c.z / 30) * 30);
+    for (let i = 0, n = sp.length; i < n; i++) {
+      const k = i * 6; let y = a[k + 1] - sp[i] * dt;
+      if (y < -12) y += 50;
+      a[k + 1] = y; a[k + 4] = y + 0.9;
+    }
+    R.geometry.attributes.position.needsUpdate = true;
+    // éclairs lointains pendant la pluie
+    if (playing && (WEATHER.flashT -= dt) <= 0) { WEATHER.flashT = 9 + Math.random() * 14; WEATHER.flash = 1; if (AU.ctx) { const out = auOut(_tmp.set(c.x + 300, c.y + 80, c.z - 200), 0.7, { ref: 30, roll: 0.6, maxD: 600, air: 200, rev: 0.6 }); if (out) auNoise(out, AU.ctx.currentTime + 0.8, 2.4, 'lowpass', 260, 0.5, 0.9, 0.05, AU.brown); } }
+  } else if (WEATHER.rain) WEATHER.rain.visible = false;
+  WEATHER.flash = Math.max(0, (WEATHER.flash || 0) - dt * 4);
+}
+// appliqué après le ciel de l'heure : brouillard plus proche, lumière plus terne, nuages plus couvrants
+function applyWeatherSky() {
+  const f = WEATHER.fogK, r = WEATHER.rainK;
+  if (f < 0.002 && r < 0.002 && !WEATHER.flash) { scene.fog.far = WEATHER.baseFar; scene.fog.near = 40; return; }
+  scene.fog.far = WEATHER.baseFar * (1 - 0.87 * f - 0.4 * r);
+  scene.fog.near = 40 - 37 * f - 18 * r;
+  const grey = _k0.setRGB(0.62, 0.66, 0.7).multiplyScalar(0.45 + 0.55 * hemi.intensity / 1.6);
+  scene.fog.color.lerp(grey, 0.75 * f + 0.55 * r); scene.background.copy(scene.fog.color);
+  SKYU.uHorizon.value.lerp(grey, 0.7 * f + 0.5 * r); SKYU.uMid.value.lerp(grey, 0.6 * f + 0.45 * r); SKYU.uZenith.value.lerp(grey, 0.5 * f + 0.45 * r);
+  SKYU.uCover.value = Math.min(1, SKYU.uCover.value + 0.55 * r + 0.3 * f);
+  sun.intensity *= 1 - 0.55 * r - 0.4 * f; hemi.intensity *= 1 - 0.2 * r - 0.1 * f;
+  SKYU.uSunVis.value *= 1 - 0.85 * Math.max(r, f);
+  if (WEATHER.flash) hemi.intensity += WEATHER.flash * 1.6;
+}
+
+// ---------- RÉAPPARITION : un coéquipier éliminé lâche sa carte ; on l'apporte à un terminal pour le faire revenir
+const cards = [];                    // { id, owner, pos, carrier, until, mesh }
+let cardSeq = 0;
+const CARD_LIFE = 100;
+const cardGeo = new THREE.BoxGeometry(0.5, 0.7, 0.06);
+function cardMesh() {
+  const g = new THREE.Group();
+  const c = new THREE.Mesh(cardGeo, new THREE.MeshBasicMaterial({ color: 0x5ff3ff })); c.position.y = 0.9; g.add(c);
+  const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0x5ff3ff, transparent: true, opacity: 0.5 })); beam.scale.set(2, 2.5, 2); beam.position.y = 3; g.add(beam);
+  g.userData.card = c;
+  scene.add(g);
+  return g;
+}
+const teamHasHuman = t => entities.some(h => (h.human || h === player) && (h === t || sameTeam(h, t)));
+function dropCard(t) {
+  if (!MATCH.duo || isArena() || isClient() || !mateAlive(t) || !teamHasHuman(t)) return;
+  const y = landingY(t.pos.x, t.pos.y + 0.5, t.pos.z);
+  cards.push({ id: ++cardSeq, owner: t, pos: new THREE.Vector3(t.pos.x, y, t.pos.z), carrier: null, until: gameTime + CARD_LIFE, mesh: cardMesh() });
+  cardsChanged();
+}
+function cardsChanged() {
+  if (isHost()) netBroadcast({ t: 'cards', l: cards.map(c => [c.id, c.owner.id, r2(c.pos.x), r2(c.pos.y), r2(c.pos.z), c.carrier ? c.carrier.id : -1, Math.round(c.until - gameTime)]) });
+}
+function cardsFromNet(l) {
+  for (const c of cards) scene.remove(c.mesh);
+  cards.length = 0;
+  for (const [id, o, x, y, z, ca, left] of l) cards.push({ id, owner: entities[o], pos: new THREE.Vector3(x, y, z), carrier: ca >= 0 ? entities[ca] : null, until: gameTime + left, mesh: cardMesh() });
+}
+function removeCard(c) { const i = cards.indexOf(c); if (i >= 0) { scene.remove(c.mesh); cards.splice(i, 1); cardsChanged(); } }
+function takeCard(c, by) {
+  if (c.carrier || !by.alive) return;
+  if (isClient()) { if (!c.asked) { c.asked = true; netSend({ t: 'cardTake', id: c.id }); } return; }
+  c.carrier = by; cardsChanged();
+  if (by === player) flashCenter(`Carte de ${c.owner.name} récupérée : apporte-la à un terminal ⟳ (visible sur la carte)`);
+  else if (sameTeam(by, player)) addFeed(`${by.name} a récupéré la carte de ${c.owner.name}`);
+}
+function nearestTerminal(p) {
+  let best = null, bd = Infinity;
+  for (const tm of terminals) { const d = Math.hypot(tm.pos.x - p.x, tm.pos.z - p.z) + Math.abs(tm.pos.y - p.y) * 2; if (d < bd) { bd = d; best = tm; } }
+  return best;
+}
+// réapparition (hôte / solo) : le robot revient à côté du terminal, sans équipement sauf un pistolet
+function doReboot(c, tm, by) {
+  if (isClient()) { netSend({ t: 'reboot', id: c.id, ti: terminals.indexOf(tm) }); return; }
+  if (!cards.includes(c)) return;
+  const t = c.owner;
+  removeCard(c);
+  if (t.alive || gameOver) return;
+  const a = Math.random() * Math.PI * 2, x = tm.pos.x + Math.cos(a) * 2.2, z = tm.pos.z + Math.sin(a) * 2.2;
+  const y = landingY(x, tm.pos.y + 1.5, z) + 0.05;
+  if (t.remote) {
+    const cn = NET.conns.get(t.remote); if (cn) cn.conn.send({ t: 'rebooted', p: [r2(x), r2(y), r2(z)], by: by ? by.id : -1 });
+    t.alive = true; t.hp = 100; t.shield = 0; t.mode = 'ground'; t.pos.set(x, y, z); t.model.root.visible = true; t.netPos = null; t.netDeadT = 0;
+  } else rebootEntity(t, x, y, z);
+  if (isHost()) netBroadcast({ t: 'revive', id: t.id }, t.remote || undefined);
+  addFeed(`${by ? by.name : 'Un coéquipier'} a fait réapparaître ${t.name}`, by === player || t === player);
+  addPuff(_v.set(x, y + 1, z), 0x5ff3ff, 1.6, 0.6);
+}
+function rebootEntity(t, x, y, z) {
+  t.alive = true; t.hp = 100; t.shield = 0; t.ko = false;
+  t.pos.set(x, y, z); t.vel.set(0, 0, 0); t.mode = 'ground'; t.onGround = true; t.landedAt = gameTime;
+  t.buildMode = false; t.channel = null; t.reloadT = 0; t.healT = 0; t.killer = null; t.placement = 0;
+  t.inv = [makeWeapon('pistol', 1), null, null, null, null]; t.sel = 0; t.ammo.light = Math.max(t.ammo.light || 0, 48);
+  t.model.root.visible = true; t.netDeadSent = false; t.netPos = null;
+  if (t.ai) { t.ai.path = []; t.ai.target = null; t.ai.state = 'roam'; }
+  if (t === player) {
+    spectating = false; spectateTarget = null; duoWait = false; deathCam = null;
+    $('deathCam').classList.add('hidden'); $('endScreen').classList.add('hidden');
+    camYaw = Math.random() * 6.28;
+    flashCenter('RETOUR DANS LA PARTIE ! Récupère vite du matériel');
+    if (state === 'play') lockPointer();
+  }
+}
+function updateCards(dt) {
+  let changed = false;
+  for (const c of [...cards]) {
+    if (!isClient() && (gameTime > c.until || !mateAlive(c.owner) || c.owner.alive)) { removeCard(c); continue; }
+    if (c.carrier && !c.carrier.alive) {             // le porteur est tombé : la carte retombe au sol
+      if (isClient()) continue;
+      c.pos.set(c.carrier.pos.x, landingY(c.carrier.pos.x, c.carrier.pos.y + 0.5, c.carrier.pos.z), c.carrier.pos.z); c.carrier = null; changed = true;
+    }
+    c.mesh.visible = !c.carrier && c.pos.distanceToSquared(camera.position) < 200 * 200;
+    if (c.mesh.visible) { c.mesh.position.copy(c.pos); c.mesh.userData.card.rotation.y += dt * 2; c.mesh.userData.card.position.y = 0.9 + Math.sin(gameTime * 3) * 0.12; }
+    if (!c.carrier && player && player.alive && !player.ko && sameTeam(c.owner, player) && c.pos.distanceTo(player.pos) < 2) takeCard(c, player);
+  }
+  if (changed) cardsChanged();
+}
+const carriedCard = e => cards.find(c => c.carrier === e);
+function drawCards(ctx, toS, r) {
+  const mine = player && carriedCard(player);
+  for (const c of cards) {
+    if (c.carrier || !sameTeam(c.owner, player)) continue;
+    const [x, y] = toS(c.pos.x, c.pos.z);
+    ctx.fillStyle = '#5ff3ff'; ctx.fillRect(x - r, y - r * 1.3, r * 2, r * 2.6);
+  }
+  if (mine) for (const tm of terminals) {
+    const [x, y] = toS(tm.pos.x, tm.pos.z);
+    ctx.strokeStyle = '#5ff3ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r * 1.6, 0.3, Math.PI * 1.9); ctx.stroke();
+    ctx.fillStyle = '#5ff3ff'; ctx.beginPath(); ctx.arc(x, y, r * 0.6, 0, Math.PI * 2); ctx.fill();
+  }
+}
+const DEATH_TEXT = { 'à terre': 'n\'a pas été réanimé à temps', 'chute': 'est tombé de l\'arène', 'dégâts de chute': 's\'est écrasé au sol', 'déconnexion': 'a quitté la partie', 'tempête': 'a été emporté par la tempête', 'train': 'a été percuté par le train', 'métal en fusion': 'est tombé dans le métal en fusion', 'drone de la soucoupe': 'a été abattu par un drone de la soucoupe' };
 function aliveCount() { let n = 0; for (const e of entities) if (e.alive) n++; return n; }
 function eliminate(t, killer, weaponName, storm) {
   t.ko = false;
@@ -6977,6 +7721,7 @@ function eliminate(t, killer, weaponName, storm) {
     spawnDrop(it, x, t.swimming ? Math.max(t.pos.y, waterLevelAt(x, z)) : t.pos.y, z);
   });
   t.inv = [null, null, null, null, null];
+  dropCard(t);
   t.killer = killer && killer !== t ? killer : null;
   if (t.killer) {
     killer.kills++;
@@ -6995,7 +7740,7 @@ function eliminate(t, killer, weaponName, storm) {
   }
   if (t === player) onPlayerDeath();
   else if (duoWait && sameTeam(t, player) && !mateAlive(player) && !player.alive) {   // le dernier de ton duo vient de tomber
-    duoWait = false; spectating = false; player.placement = t.placement; player.deathCause = 'ton duo est éliminé'; showDeathScreen();
+    duoWait = false; spectating = false; player.placement = t.placement; player.deathCause = `ton ${teamWord()} est éliminé${MATCH.size >= 4 ? 'e' : ''}`; showDeathScreen();
   }
   const alive = aliveCount();
   const teamDone = teamMode() && alive > 0 && teamsAlive() <= 1;
@@ -7045,6 +7790,8 @@ function addContainer(kind, x, y, z, nav, reachable, extra = {}) {
         [0.92, 0.08, 0.92, F, 0, 0.88, 0], [0.92, 0.08, 0.92, F, 0, 0.04, 0], [0.06, 1.1, 0.04, F, 0, 0.45, -0.46, 0.78], [0.06, 1.1, 0.04, F, 0, 0.45, 0.46, -0.78]]);
     }
     add(crateGeoM, contMat, x, y, z);
+  } else if (kind === 'drop') {         // largage : grosse caisse bleue
+    const gm = dropCrateGroup(); gm.position.set(x, y, z); scene.add(gm); meshes.push(gm);
   } else {                                // boîte de munitions militaire (une seule forme)
     if (!ammoGeoM) ammoGeoM = mergedParts([[0.7, 0.36, 0.38, 0x4f5b35, 0, 0.18, 0], [0.72, 0.06, 0.4, 0xe0b53a, 0, 0.25, 0], [0.72, 0.06, 0.4, 0x4f5b35, 0, 0.39, 0], [0.2, 0.04, 0.05, 0x2b2f36, 0, 0.44, 0]]);
     add(ammoGeoM, contMat, x, y, z);
@@ -7052,7 +7799,7 @@ function addContainer(kind, x, y, z, nav, reachable, extra = {}) {
   chests.push({ kind, pos: new THREE.Vector3(x, y, z), nav, reachable, opened: false, meshes, lid, ...extra });
 }
 function buildChests() {
-  for (const s of chestSpots) addContainer('chest', s.x, s.y, s.z, s.nav, s.reachable, { rich: !!s.rich, force: s.force || null });
+  for (const s of chestSpots) addContainer('chest', s.x, s.y, s.z, s.nav, s.reachable, { rich: !!s.rich, force: s.force || null, vault: !!s.vault });
   for (const s of ammoSpots) addContainer('ammo', s.x, s.y, s.z, null, false);
   // chaque emplacement : objet au sol, caisse d'armes, boîte de munitions ou rien
   for (const s of lootSpots) {
@@ -7072,8 +7819,8 @@ const off = (x, z, i) => [x + Math.cos(i * 2.1) * 0.75, z + Math.sin(i * 2.1) * 
 function spawnFloorLoot(x, y, z, nav) {
   const r = lootRng, roll = r();
   if (roll < 0.3) {
-    const type = weighted(WEAPON_WEIGHTS, r);
-    spawnPickup(makeWeapon(type, rollRarity(r, RARITY_FLOOR)), x, y, z, nav);
+    const [type, rar] = ltmWeapon(weighted(WEAPON_WEIGHTS, r), rollRarity(r, RARITY_FLOOR));
+    spawnPickup(makeWeapon(type, rar), x, y, z, nav);
     const [px, pz] = off(x, z, 1); spawnPickup(makeAmmo(WEAPONS[type].ammo), px, y, pz, nav);
   } else if (roll < 0.38) spawnPickup(makeTool(weighted(TOOL_WEIGHTS, r)), x, y, z, nav);
   else if (roll < 0.68) spawnPickup(makeHeal(weighted(HEAL_WEIGHTS, r)), x, y, z, nav);
@@ -7085,13 +7832,21 @@ function spawnContainerLoot(c) {
   const r = lootRng, { x, y, z } = c.pos, nav = c.nav;
   let i = 0;
   const put = it => { const [px, pz] = off(x, z, i++); spawnPickup(it, px, y, pz, nav); };
+  if (c.kind === 'drop') {                // largage : arme légendaire, munitions, gros soins, un gadget
+    const [type] = ltmWeapon(weighted([['ar', 30], ['shotgun', 25], ['sniper', 18], ['smg', 15], ['rocket', 12]], r), 4);
+    put(makeWeapon(type, 4));
+    put(makeAmmo(WEAPONS[type].ammo, AMMO_DROP[WEAPONS[type].ammo] * 2));
+    put(makeHeal('bigshield')); put(makeHeal('medkit'));
+    put(makeTool(weighted([['grapple', 40], ['pad', 30], ['impulse', 30]], r)));
+    return;
+  }
   if (c.kind === 'ammo') {
     const n = 3 + (r() < 0.45 ? 1 : 0);
     for (let k = 0; k < n; k++) put(makeAmmo(weighted(AMMO_WEIGHTS, r)));
     return;
   }
-  const type = c.force || weighted(WEAPON_WEIGHTS, r);
-  put(makeWeapon(type, rollRarity(r, c.rich ? RARITY_RICH : c.kind === 'chest' ? RARITY_CHEST : RARITY_CRATE)));
+  const [type, rar] = ltmWeapon(c.force || weighted(WEAPON_WEIGHTS, r), rollRarity(r, c.rich ? RARITY_RICH : c.kind === 'chest' ? RARITY_CHEST : RARITY_CRATE));
+  put(makeWeapon(type, rar));
   put(makeAmmo(WEAPONS[type].ammo, Math.round(AMMO_DROP[WEAPONS[type].ammo] * 1.5)));
   if (c.kind === 'chest') put(makeAmmo(weighted(AMMO_WEIGHTS, r)));
   if (r() < (c.kind === 'chest' ? 0.6 : 0.25)) put(makeHeal(weighted(HEAL_WEIGHTS, r)));
@@ -7177,6 +7932,7 @@ function openChest(c, opener, visual) {
     if (c.kind === 'chest') for (const m of c.meshes) m.material = chestOpenMat;
     if (c.lid) { c.lid.position.y += 0.2; c.lid.rotation.x = -0.9; }
     if (c.kind === 'ammo') for (const m of c.meshes) { m.scale.y = 0.6; }
+    if (c.kind === 'drop') for (const m of c.meshes) m.traverse(o => { if (o.isMesh) o.material = dropMats.open; });
   }
   if (!visual) spawnContainerLoot(c);
   if (isHost()) netBroadcast({ t: 'open', ci: c.ci });
@@ -7647,7 +8403,7 @@ function setupStorm() {
   storm.phase = 0; storm.shrinking = false; storm.dps = 0; storm.tick = 0;
   storm.cur = { x: 0, z: 0, r: 800 };
   stormComputeNext();
-  storm.timer = STORM_PHASES[0].wait;
+  storm.timer = STORM_PHASES[0].wait * LTM.stormK;
   if (!storm.mesh) {
     storm.mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96, 1, true),
       new THREE.MeshBasicMaterial({ color: 0x8a3cff, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false, fog: false }));
@@ -7660,17 +8416,17 @@ function updateStorm(dt) {
     storm.timer -= dt;
     const ph = STORM_PHASES[storm.phase];
     if (!storm.shrinking && storm.timer <= 0) {
-      storm.shrinking = true; storm.timer = ph.shrink; storm.from = { ...storm.cur }; storm.dps = ph.dps;
+      storm.shrinking = true; storm.timer = ph.shrink * LTM.stormK; storm.from = { ...storm.cur }; storm.dps = ph.dps;
       if (player.alive) flashCenter('La tempête se rapproche !');
     } else if (storm.shrinking) {
-      const k = 1 - Math.max(0, storm.timer) / ph.shrink;
+      const k = 1 - Math.max(0, storm.timer) / (ph.shrink * LTM.stormK);
       storm.cur.x = storm.from.x + (storm.next.x - storm.from.x) * k;
       storm.cur.z = storm.from.z + (storm.next.z - storm.from.z) * k;
       storm.cur.r = storm.from.r + (storm.next.r - storm.from.r) * k;
       if (storm.timer <= 0) {
         storm.shrinking = false;
         storm.phase++;
-        if (storm.phase < STORM_PHASES.length) { stormComputeNext(); storm.timer = STORM_PHASES[storm.phase].wait; }
+        if (storm.phase < STORM_PHASES.length) { stormComputeNext(); storm.timer = STORM_PHASES[storm.phase].wait * LTM.stormK; }
       }
     }
   }
@@ -7956,7 +8712,7 @@ function botThink(b) {
   if (b.channel) return;
   const hasW = bestWeaponSlot(b) >= 0;
   // 1) perception : vue (selon discrétion de la cible) + ouïe (tirs)
-  const sight = (b.inv.some(x => x && x.type === 'sniper') ? 110 : 55) * diff.sight * P.sight;
+  const sight = (b.inv.some(x => x && x.type === 'sniper') ? 110 : 55) * diff.sight * P.sight * weatherSight();
   let best = null, bestScore = 1, noise = null, noiseD = P.hear;
   for (const e of entities) {
     if (e === b || !e.alive || e.mode === 'ship' || e.mode === 'fall' || sameTeam(e, b)) continue;
@@ -7969,7 +8725,8 @@ function botThink(b) {
   if (ai.threat && ai.threat.alive && gameTime - ai.threatT < 4 && b.pos.distanceTo(ai.threat.pos) < 160) best = ai.threat;
   // en duo : il couvre son coéquipier (celui qui lui tire dessus, ou celui sur qui il tire)
   const L = ai.leader && ai.leader.alive && ai.leader.mode !== 'ship' ? ai.leader : null;
-  if (L && !attacked) {
+  if (ai.pingFoe && ai.pingFoe.alive && gameTime < ai.pingFoeT && b.pos.distanceTo(ai.pingFoe.pos) < 220) best = ai.pingFoe;
+  else if (L && !attacked) {
     const cand = [[L.lastHitBy, L.lastHitT], [L.lastHitTgt, L.lastHitTgtT]];
     for (const [f, ft] of cand) if (f && f.alive && !sameTeam(f, b) && f.mode !== 'ship' && gameTime - (ft || -99) < 5 && b.pos.distanceTo(f.pos) < 130) { best = f; break; }
   }
@@ -8014,10 +8771,39 @@ function botThink(b) {
     }
   }
   if (ai.state === 'flee' && gameTime < ai.fleeUntil && ai.path.length) return;
+  const busy = hasW && t && ai.los && dist < 32;
+  // réapparition : le robot allié ramasse la carte d'un coéquipier éliminé et file au terminal le plus proche
+  if (ai.ally && !busy) {
+    const mine = carriedCard(b);
+    if (mine) {
+      const tm = ai.rebootTm && ai.rebootCard === mine ? ai.rebootTm : nearestTerminal(b.pos);
+      ai.rebootTm = tm; ai.rebootCard = mine;
+      if (tm) {
+        if (Math.hypot(tm.pos.x - b.pos.x, tm.pos.z - b.pos.z) < 3.3 && Math.abs(tm.pos.y - b.pos.y) < 2.5) { ai.path = []; startChannel(b, 'reboot', { zone: null, card: mine, term: tm, pos: tm.pos }, 4); ai.state = 'reboot'; return; }
+        if (ai.state !== 'reboot' || ai.path.length === 0 || gameTime - (ai.folT || 0) > 4) { ai.folT = gameTime; setPathTo(b, tm.pos.x, tm.pos.z, null, tm.pos.y); }
+        ai.state = 'reboot'; return;
+      }
+    }
+    const cd = cards.find(c => !c.carrier && sameTeam(c.owner, b) && c.pos.distanceTo(b.pos) < 160);
+    if (cd) {
+      if (cd.pos.distanceTo(b.pos) < 1.9) takeCard(cd, b);
+      else { if (ai.state !== 'card' || ai.path.length === 0) setPathTo(b, cd.pos.x, cd.pos.z, null, cd.pos.y); ai.state = 'card'; return; }
+    }
+  }
+  // marqueur posé par un coéquipier : il y va
+  if (ai.pingGoal && !busy) {
+    const g = ai.pingGoal;
+    if (gameTime > g.until) ai.pingGoal = null;
+    else if (Math.hypot(g.x - b.pos.x, g.z - b.pos.z) > 4) {
+      if (ai.state !== 'ping' || ai.path.length === 0) setPathTo(b, g.x + rand(-2, 2), g.z + rand(-2, 2), null, g.y);
+      ai.state = 'ping'; return;
+    } else { ai.pingHold = { x: g.x, y: g.y, z: g.z, until: gameTime + 12 }; ai.pingGoal = null; }
+  }
   // en duo : il reste collé à son coéquipier (hystérésis : il repart quand l'écart dépasse 24 m, s'arrête à ~6 m)
   if (L) {
     const dl = Math.hypot(L.pos.x - b.pos.x, L.pos.z - b.pos.z) + Math.abs(L.pos.y - b.pos.y) * 0.5;
-    if (dl > (ai.state === 'follow' ? 6 : 24) && !(t && ai.los && dist < 35)) {
+    const holding = ai.pingHold && gameTime < ai.pingHold.until;
+    if (dl > (ai.state === 'follow' ? 6 : holding ? 60 : 24) && !(t && ai.los && dist < 35)) {
       if (ai.state !== 'follow' || ai.path.length === 0 || gameTime - (ai.folT || 0) > 1.6) {
         ai.folT = gameTime; const a = b.id * 2.4;
         setPathTo(b, L.pos.x + Math.cos(a) * 3.5, L.pos.z + Math.sin(a) * 3.5, null, L.pos.y);
@@ -8061,6 +8847,14 @@ function botThink(b) {
       if (ai.repairT !== st || ai.path.length === 0) { ai.repairT = st; setPathTo(b, st.pos.x + 1.1, st.pos.z + 1.1, null); }
       ai.state = 'repair'; return;
     }
+  }
+  // soucoupe réveillée : les téméraires vont la pirater
+  if (ai.ufoGo && UFOEV.ph === 'awake' && gameTime - (ai.ufoSince ??= gameTime) > 50) ai.ufoGo = false;     // il abandonne au bout d'un moment
+  if (ai.ufoGo && UFOEV.ph === 'awake' && hasW && total > 50) {
+    const h = ufoHack();
+    if (Math.hypot(h.x - b.pos.x, h.z - b.pos.z) < 2.6 && Math.abs(h.y - b.pos.y) < 2) { ai.path = []; startChannel(b, 'ufo', { zone: null, pos: h }, 10); ai.state = 'ufo'; return; }
+    if (ai.state !== 'ufo' || ai.path.length === 0) setPathTo(b, h.x + 1, h.z + 1, null, h.y);
+    ai.state = 'ufo'; return;
   }
   const weapons = b.inv.filter(x => x && x.kind === 'weapon').length;
   const heals = b.inv.some(x => x && x.kind === 'heal');
@@ -8130,7 +8924,8 @@ function botThink(b) {
   }
   // balade dans la zone sûre (les prudents restent vers le centre)
   if (L) {                               // en duo : il patrouille autour de son coéquipier
-    if (ai.state !== 'roam' || ai.path.length === 0) { const a = Math.random() * Math.PI * 2; setPathTo(b, L.pos.x + Math.cos(a) * 5, L.pos.z + Math.sin(a) * 5, null, L.pos.y); }
+    const c = ai.pingHold && gameTime < ai.pingHold.until ? ai.pingHold : L.pos;      // il tient la position marquée un moment
+    if (ai.state !== 'roam' || ai.path.length === 0) { const a = Math.random() * Math.PI * 2; setPathTo(b, c.x + Math.cos(a) * 5, c.z + Math.sin(a) * 5, null, c.y); }
     ai.state = 'roam'; return;
   }
   if (ai.state !== 'roam' || ai.path.length === 0) {
@@ -8244,7 +9039,7 @@ function updateBot(b, dt) {
           for (const p of pickups) if (p.alive && p.pos.distanceToSquared(b.pos) < 9) botTake(b, p);
         }
       } else { wx = dx / d; wz = dz / d; }
-      b.sprint = ai.state === 'storm' || ai.state === 'flee' || ai.state === 'chase' || ai.state === 'revive' || (ai.state === 'follow' && d > 4) || (ai.state === 'hunt' && d > 10) || d > 25;
+      b.sprint = ai.state === 'storm' || ai.state === 'flee' || ai.state === 'chase' || ai.state === 'revive' || ai.state === 'reboot' || ai.state === 'card' || ai.state === 'ping' || (ai.state === 'follow' && d > 4) || (ai.state === 'hunt' && d > 10) || d > 25;
       speed = b.sprint ? CONFIG.SPRINT : CONFIG.WALK;
     }
     if (wx || wz) b.yaw = lerpAngle(b.yaw, Math.atan2(-wx, -wz), 1 - Math.exp(-10 * dt));
@@ -8390,6 +9185,13 @@ function interact() {
   const t = findInteractable();
   if (!t) return;
   if (t.revive) { startChannel(e, 'revive', { zone: null, target: t.revive, pos: t.revive.pos }, 4); return; }
+  if (t.bank !== undefined) {
+    if (BANK.hacked[t.bank]) { flashCenter('Ce panneau est déjà piraté'); return; }
+    if (gameTime < BANK.lock) { flashCenter(`Panneaux verrouillés encore ${Math.ceil(BANK.lock - gameTime)} s`); return; }
+    startChannel(e, 'bank', { zone: null, i: t.bank, pos: BANK.panels[t.bank].pos }, 4); return;
+  }
+  if (t.ufo) { startChannel(e, 'ufo', { zone: null, pos: t.ufo }, 10); flashCenter('Piratage en cours : ne bouge pas, chaque tir reçu l\'interrompt !'); return; }
+  if (t.reboot) { startChannel(e, 'reboot', { zone: null, card: t.card, term: t.reboot, pos: t.reboot.pos }, 4); return; }
   if (t.dismount) { dismountBoard(e); return; }
   if (t.board) { mountBoard(e, t.board); return; }
   if (t.chest) { openChest(t.chest, e); return; }
@@ -8855,6 +9657,10 @@ function findInteractable() {
   const e = player;
   if (e.ko) return null;
   for (const a of allies()) if (a.alive && a.ko && Math.hypot(a.pos.x - e.pos.x, (a.pos.y - e.pos.y) * 0.5, a.pos.z - e.pos.z) < 2.6) return { revive: a };
+  { const bi = nearBankPanel(e); if (bi >= 0 && !BANK.open) return { bank: bi }; }
+  if (UFOEV.ph === 'awake') { const h = ufoHack(); if (Math.hypot(h.x - e.pos.x, (h.y - e.pos.y) * 0.5, h.z - e.pos.z) < 3.2) return { ufo: h }; }
+  const card = carriedCard(e);
+  if (card) for (const tm of terminals) if (Math.hypot(tm.pos.x - e.pos.x, (tm.pos.y - e.pos.y) * 0.5, tm.pos.z - e.pos.z) < 2.4) return { reboot: tm, card };
   let best = null, bd = 2.4;
   for (const c of chests) {
     if (c.opened) continue;
@@ -9031,6 +9837,7 @@ function drawMinimap() {
   }
   drawReveal(miniCtx, toS, 3);
   drawAllies(miniCtx, toS, W, true);
+  drawBank(miniCtx, toS, 4); drawUfoEvent(miniCtx, toS, 4); drawSupplyDrops(miniCtx, toS, 4); drawCards(miniCtx, toS, 3); drawPings(miniCtx, toS, 4);
   if (isArena()) drawArenaMap(miniCtx, toS, W / view);
   drawArrow(miniCtx, W / 2, W / 2, -camYaw, 8, player.color);
 }
@@ -9062,6 +9869,7 @@ function drawBigMap() {
   // comme sur Fortnite : seuls les lieux-dits (les grands endroits) sont nommés sur la carte
   drawReveal(bigCtx, toS, 5);
   drawAllies(bigCtx, toS, W, false);
+  drawBank(bigCtx, toS, 6); drawUfoEvent(bigCtx, toS, 6); drawSupplyDrops(bigCtx, toS, 6); drawCards(bigCtx, toS, 4); drawPings(bigCtx, toS, 6);
   if (isArena()) drawArenaMap(bigCtx, toS, sc);
   const f = spectating && spectateTarget ? spectateTarget : player;
   const fp = f.mode === 'ship' ? ship.pos : f.pos;
@@ -9087,6 +9895,7 @@ const KEY_ACTIONS = [
   { id: 'inventory', g: 'ACTIONS', label: 'Inventaire', def: ['Tab'] },
   { id: 'map', g: 'ACTIONS', label: 'Carte', ch: 'm' },
   { id: 'fullscreen', g: 'ACTIONS', label: 'Plein écran', ch: 'p' },
+  { id: 'ping', g: 'ACTIONS', label: 'Marquer (ennemi, objet, endroit) pour ton équipe', def: ['Mouse1', 'KeyB'] },
   { id: 'help', g: 'ACTIONS', label: 'Aide (rappel des touches)', ch: 'h' },
   { id: 'slot1', g: 'ARMES ET OBJETS', label: 'Case 1', def: ['Digit1'] },
   { id: 'slot2', g: 'ARMES ET OBJETS', label: 'Case 2', def: ['Digit2'] },
@@ -9247,11 +10056,11 @@ function updateHUD() {
   else if (it) $('ammoInfo').innerHTML = `${HEALS[it.type].name}<br><b>×${it.count}</b> — clic gauche pour utiliser`;
   else $('ammoInfo').textContent = e.sel === -1 ? 'Clé à molette : arbres → bois, rochers → pierre, carcasses → métal' : 'Mains vides';
   if (e.buildMode) $('ammoInfo').innerHTML = `Construction : <b>${PIECES[e.buildType].name}</b> en <b style="color:${MATS[e.buildMat].icon}">${MATS[e.buildMat].name.toLowerCase()}</b> · clic gauche pour poser`;
-  $('reserve').innerHTML = MAT_KEYS.map(m => `<span style="color:${MATS[m].icon}">${m === e.buildMat ? '▸ ' : ''}${MATS[m].name} : <b>${e[m]}</b></span>`).join(' · ') + '<br>' + Object.keys(AMMO).map(k => `${AMMO[k]} : <b>${e.ammo[k]}</b>`).join('<br>') + (MATCH.duo ? '<br><span style="opacity:.8">Duo : ton coéquipier peut te <b>réanimer</b></span>' : `<br><span style="opacity:.8">Noyau de secours : <b>${online() ? 'désactivé en ligne' : core.used ? 'utilisé' : 'prêt'}</b></span>`);
+  $('reserve').innerHTML = MAT_KEYS.map(m => `<span style="color:${MATS[m].icon}">${m === e.buildMat ? '▸ ' : ''}${MATS[m].name} : <b>${e[m]}</b></span>`).join(' · ') + '<br>' + Object.keys(AMMO).map(k => `${AMMO[k]} : <b>${e.ammo[k]}</b>`).join('<br>') + (LTM.id ? `<br><span style="color:#c9a8ff">${LTMS[LTM.id].icon} ${LTMS[LTM.id].name}</span>` : '') + (MATCH.duo ? `<br><span style="opacity:.8">${MATCH.size >= 4 ? 'Squad' : 'Duo'} : tes coéquipiers peuvent te <b>réanimer</b></span>` : `<br><span style="opacity:.8">Noyau de secours : <b>${online() ? 'désactivé en ligne' : core.used ? 'utilisé' : 'prêt'}</b></span>`);
   // progression recharge / soin
   if (e.channel) {
     $('progress').classList.remove('hidden');
-    $('progressLabel').textContent = e.channel.kind === 'revive' ? `Réanimation de ${e.channel.obj.target.name}…` : e.channel.kind === 'terminal' ? 'Piratage du terminal…' : 'Réparation du bouclier…';
+    $('progressLabel').textContent = e.channel.kind === 'revive' ? `Réanimation de ${e.channel.obj.target.name}…` : e.channel.kind === 'reboot' ? `Réapparition de ${e.channel.obj.card.owner.name}…` : e.channel.kind === 'ufo' ? 'Piratage de la soucoupe…' : e.channel.kind === 'bank' ? 'Piratage du panneau d\'alarme…' : e.channel.kind === 'terminal' ? 'Piratage du terminal…' : 'Réparation du bouclier…';
     $('progressFill').style.width = (100 * (1 - e.channel.t / e.channel.total)) + '%';
   } else if (e.reloadT > 0 || e.healT > 0) {
     $('progress').classList.remove('hidden');
@@ -9278,12 +10087,15 @@ function updateHUD() {
   else if (t) {
     $('prompt').classList.remove('hidden');
     if (t.revive) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Réanimer <span style="color:#5ff3ff">${t.revive.name.replace(/</g, '&lt;')}</span> (4 s, reste à côté)`;
+    else if (t.bank !== undefined) $('prompt').innerHTML = BANK.hacked[t.bank] ? 'Panneau piraté ✔' : `<kbd>${kl('interact')}</kbd> Pirater le panneau d'alarme de la banque (4 s) · ${BANK.hacked.filter(Boolean).length}/3`;
+    else if (t.ufo) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Pirater la soucoupe (10 s, sans te faire toucher)`;
+    else if (t.reboot) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Faire réapparaître <span style="color:#5ff3ff">${t.card.owner.name.replace(/</g, '&lt;')}</span> (4 s)`;
     else if (t.zip) $('prompt').innerHTML = '<kbd>E</kbd> Prendre la tyrolienne';
     else if (t.board) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Monter sur le <span style="color:#5ff3ff">hoverboard</span>`;
     else if (t.dismount) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Descendre · <kbd>${kl('sprint')}</kbd> turbo ${Math.round(player.board.boost * 100)} %`;
     else if (t.terminal) $('prompt').innerHTML = `<kbd>E</kbd> Pirater le terminal (révèle les robots proches)${gameTime < t.terminal.readyAt ? ' · recharge' : ''}`;
     else if (t.repair) $('prompt').innerHTML = `<kbd>E</kbd> Station de réparation (+30 bouclier)${gameTime < t.repair.readyAt ? ' · recharge' : ''}`;
-    else if (t.chest) $('prompt').innerHTML = '<kbd>E</kbd> ' + ({ chest: 'Ouvrir le coffre', crate: 'Casser la caisse', ammo: 'Ouvrir la boîte de munitions' })[t.chest.kind];
+    else if (t.chest) $('prompt').innerHTML = '<kbd>E</kbd> ' + ({ chest: 'Ouvrir le coffre', crate: 'Casser la caisse', ammo: 'Ouvrir la boîte de munitions', drop: 'Ouvrir le largage' })[t.chest.kind];
     else {
       const itm = t.pickup.item;
       const col = itm.kind === 'weapon' ? RARITY[itm.rarity].color : '#fff';
@@ -10078,12 +10890,14 @@ function roomUI() {
     ? [{ name: myName() + ' (hôte)' }, ...[...NET.conns.values()].filter(c => c.name).map(c => ({ name: c.name }))]
     : (NET.lobby || []).map((n, i) => ({ name: n + (i === 0 ? ' (hôte)' : '') }));
   $('roomList').innerHTML = list.map(p => `<div class="roomP">🤖 ${p.name.replace(/</g, '&lt;')}</div>`).join('') +
-    `<div class="muted" style="margin-top:6px">${list.length} joueur${list.length > 1 ? 's' : ''} · ${NET.mode === 'arena' ? 'arène sans robots, chacun pour soi, réapparition infinie' : NET.mode === 'duo' ? 'équipes de 2 (joueurs groupés par 2 dans l\'ordre, un robot complète un joueur seul) · 50 duos au total' : 'les places restantes sont prises par des robots (100 au total)'}</div>`;
+    `<div class="muted" style="margin-top:6px">${list.length} joueur${list.length > 1 ? 's' : ''} · ${NET.mode === 'arena' ? 'arène sans robots, chacun pour soi, réapparition infinie' : NET.mode === 'duo' ? 'équipes de 2 (joueurs groupés par 2 dans l\'ordre, un robot complète un joueur seul) · 50 duos au total' : NET.mode === 'squad' ? 'équipes de 4 (joueurs groupés par 4, des robots alliés complètent) · 25 escouades au total' : 'les places restantes sont prises par des robots (100 au total)'}</div>`;
   const arena = NET.mode === 'arena';
   document.querySelectorAll('#teamSeg button').forEach(b => { b.classList.toggle('sel', (b.dataset.t === '1') === NET.team); b.disabled = NET.role !== 'host'; });
   document.querySelectorAll('#modeSeg button').forEach(b => { b.classList.toggle('sel', b.dataset.m === (NET.mode || 'br')); b.disabled = NET.role !== 'host'; });
+  document.querySelectorAll('#ltmSeg button').forEach(b => { b.classList.toggle('sel', (b.dataset.l === '1') === !!NET.ltm); b.disabled = NET.role !== 'host'; });
+  $('ltmSeg').classList.toggle('hidden', NET.mode === 'arena');
   document.querySelectorAll('#goalSeg button').forEach(b => { b.classList.toggle('sel', +b.dataset.g === (NET.goal || 0)); b.disabled = NET.role !== 'host'; });
-  $('teamSeg').classList.toggle('hidden', arena || NET.mode === 'duo');
+  $('teamSeg').classList.toggle('hidden', arena || NET.mode === 'duo' || NET.mode === 'squad');
   $('arenaOpts').classList.toggle('hidden', !arena);
   $('btnLaunch').classList.toggle('hidden', NET.role !== 'host');
   $('roomWait').classList.toggle('hidden', NET.role === 'host');
@@ -10092,7 +10906,7 @@ function roomUI() {
     : 'Tu es dans le salon. La partie démarre quand l\'hôte la lance.';
 }
 const myName = () => ($('pseudo').value.trim() || 'Joueur').slice(0, 16);
-function lobbyBroadcast() { netBroadcast({ t: 'lobby', names: [myName(), ...[...NET.conns.values()].filter(c => c.name).map(c => c.name)], team: NET.team, mode: NET.mode || 'br', goal: NET.goal || 0 }); roomUI(); }
+function lobbyBroadcast() { netBroadcast({ t: 'lobby', names: [myName(), ...[...NET.conns.values()].filter(c => c.name).map(c => c.name)], team: NET.team, mode: NET.mode || 'br', goal: NET.goal || 0, ltm: NET.ltm || null }); roomUI(); }
 async function netCreateRoom() {
   if (NET.role) return;
   try { localStorage.setItem('overdrop_pseudo', myName()); } catch (e) {}
@@ -10167,6 +10981,12 @@ function clientLost() {
 function hostOnData(rec, m) {
   const e = rec.eid >= 0 ? entities[rec.eid] : null;
   switch (m.t) {
+    case 'ping': if (e && m.by === e.id) pingFromNet(m, rec.conn.id); return;
+    case 'bankHack': if (e && e.alive && BANK.panels[m.i] && e.pos.distanceTo(BANK.panels[m.i].pos) < 4) bankHack(e, m.i); return;
+    case 'ufohack': if (e && e.alive && UFOEV.ph === 'awake' && e.pos.distanceTo(ufoHack()) < 4) ufoDone(e); return;
+    case 'dhit': { const d = UFOEV.drones[m.i]; if (d && e) damageDrone(d, Math.min(400, m.d), e); return; }
+    case 'cardTake': { const c = cards.find(c => c.id === m.id); if (c && e && sameTeam(c.owner, e)) takeCard(c, e); return; }
+    case 'reboot': { const c = cards.find(c => c.id === m.id); if (c && e && c.carrier === e && terminals[m.ti]) doReboot(c, terminals[m.ti], e); return; }
     case 'pad': if (m.p) { addLaunchPad(m.p[0], m.p[1], m.p[2]); netBroadcast({ t: 'pad', p: m.p }, rec.conn.id); } return;
     case 'impT': if (m.f && m.v) throwImpulse(e, new THREE.Vector3().fromArray(m.f), new THREE.Vector3().fromArray(m.v), true); return;
     case 'imp': {
@@ -10246,13 +11066,13 @@ function startOnlineHost() {
   const humans = [...NET.conns.values()].filter(c => c.name);
   NET.started = true;
   if (NET.mode === 'arena') NET.team = false;
-  if (NET.mode === 'duo') NET.team = true;
+  if (NET.mode === 'duo' || NET.mode === 'squad') NET.team = true;
   startSolo({ humans, arena: NET.mode === 'arena', goal: NET.goal || 0 });
   chests.forEach((c, i) => c.ci = i);
   const roster = entities.map(e => [e.name, e.look, e.human ? 1 : 0, e.team]);
   for (const c of humans) {
     c.conn.send({
-      t: 'start', you: c.eid, roster, team: NET.team, duo: MATCH.duo, diff: settings.diff, time: gameTime, mode: isArena() ? 'arena' : 'br', goal: ARENA.goal,
+      t: 'start', you: c.eid, roster, team: NET.team, duo: MATCH.duo, size: MATCH.size, ltm: LTM.id, weather: WEATHER.kind, diff: settings.diff, time: gameTime, mode: isArena() ? 'arena' : 'br', goal: ARENA.goal,
       ship: { dir: ship.dir.toArray(), start: ship.start.toArray(), end: ship.end.toArray(), dur: ship.dur, t: ship.t },
       storm: { cur: storm.cur, next: storm.next, timer: storm.timer, phase: storm.phase },
       chests: chests.length, pk: pickups.filter(p => p.alive).map(p => [p.nid, packItem(p.item), r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)]),
@@ -10295,7 +11115,15 @@ function netHostTick(dt) {
 // ---------- JOUEUR : messages reçus
 function clientOnData(m) {
   switch (m.t) {
-    case 'lobby': NET.lobby = m.names; NET.team = m.team; NET.mode = m.mode; NET.goal = m.goal; if ($('joinStatus')) closeModal(); roomUI(); toast('Tu es dans le salon !'); return;
+    case 'ping': pingFromNet(m); return;
+    case 'bank': bankFromNet(m); return;
+    case 'weather': setWeather(m.k, true); return;
+    case 'ufo': if (m.ph === 'awake' && UFOEV.ph === 'idle') ufoWake(); else if (m.ph === 'done' && UFOEV.ph !== 'done') ufoDone(m.by >= 0 ? entities[m.by] : null); return;
+    case 'drones': dronesFromNet(m); return;
+    case 'sdrop': if (!supplyDrops.some(d => d.id === m.id)) spawnSupplyDrop(m.id, m.x, m.z, m.y, m.t0); return;
+    case 'cards': cardsFromNet(m.l); return;
+    case 'rebooted': if (player && !player.alive) { rebootEntity(player, m.p[0], m.p[1], m.p[2]); addFeed(`${m.by >= 0 && entities[m.by] ? entities[m.by].name : 'Un coéquipier'} t'a fait réapparaître`, true); } return;
+    case 'lobby': NET.lobby = m.names; NET.team = m.team; NET.mode = m.mode; NET.goal = m.goal; NET.ltm = m.ltm; if ($('joinStatus')) closeModal(); roomUI(); toast('Tu es dans le salon !'); return;
     case 'full': toast('Salon plein ou partie déjà lancée'); netLeave(); return;
     case 'reseed':   // il faut la même île que l'hôte : on recharge avec sa graine puis on revient dans le salon
       joinStatus('🏝️ Chargement de la même île que l\'hôte, la page va se recharger…');
@@ -10362,7 +11190,7 @@ function clientSnap(m) {
   power.zone = m.pw[0]; power.global = !!m.pw[1]; power.until = m.pw[2];
   if (power.zone && power.zone !== wasZone && player.alive && (power.global || objZone(player.pos.x, player.pos.z) === power.zone)) flashCenter('⚡ PANNE DE COURANT');
   if (m.fx) for (const f of m.fx) {
-    addTracer(new THREE.Vector3(f[2], f[3], f[4]), new THREE.Vector3(f[5], f[6], f[7]));
+    shotTracer(WKEYS[f[1]], new THREE.Vector3(f[2], f[3], f[4]), new THREE.Vector3(f[5], f[6], f[7]));
     sfxGun(WKEYS[f[1]], _v.set(f[2], f[3], f[4]).clone(), 1);
     const sh = entities[f[0]]; if (sh) sh.lastShotT = gameTime;
   }
@@ -10485,7 +11313,7 @@ function drawAllies(ctx, toS, W, clampEdge) {
    ===================================================================== */
 const ARENA = { active: false, built: false, x: 0, z: -540, y: 30, half: 32, goal: 0, spawns: [], respawnT: 0, decay: 45 };
 const LOADOUT_KEY = 'overdrop_loadout_v1';
-const LOADOUT_CHOICES = [...Object.keys(WEAPONS).map(k => ({ id: k, kind: 'weapon', name: WEAPONS[k].name })), ...Object.keys(HEALS).map(k => ({ id: k, kind: 'heal', name: HEALS[k].name }))];
+const LOADOUT_CHOICES = [...Object.keys(WEAPONS).filter(k => k !== 'plasma').map(k => ({ id: k, kind: 'weapon', name: WEAPONS[k].name })), ...Object.keys(HEALS).map(k => ({ id: k, kind: 'heal', name: HEALS[k].name }))];
 let loadout = [{ id: 'ar', r: 4 }, { id: 'shotgun', r: 4 }, { id: 'smg', r: 3 }, { id: 'medkit' }, { id: 'bigshield' }];
 try { const l = JSON.parse(localStorage.getItem(LOADOUT_KEY) || 'null'); if (Array.isArray(l) && l.length === 5) loadout = l; } catch (e) {}
 const saveLoadout = () => { try { localStorage.setItem(LOADOUT_KEY, JSON.stringify(loadout)); } catch (e) {} };
@@ -10732,7 +11560,10 @@ function startSolo(opts = {}) {
   }
   for (const k in mstats) mstats[k] = 0;
   matchDone = false;
-  MATCH.duo = !opts.arena && !!(C ? C.duo : opts.duo || (online() && NET.mode === 'duo'));
+  MATCH.size = opts.arena ? 1 : C ? (C.size || (C.duo ? 2 : 1)) : opts.size || (online() ? (NET.mode === 'squad' ? 4 : NET.mode === 'duo' ? 2 : 1) : 1);
+  MATCH.duo = MATCH.size > 1;
+  applyLtm(opts.arena ? null : C ? C.ltm : opts.ltm || (online() ? NET.ltm : null));
+  WEATHER.kind = opts.arena ? 'clair' : C ? (C.weather || 'clair') : pickWeather(); WEATHER.changed = false;
   if (!C && !opts.arena) createBots(opts.humans ? opts.humans.length : 0);
   if (!C) assignTeams();
   setupStorm();
@@ -10760,7 +11591,8 @@ function startSolo(opts = {}) {
   $('shipHint').classList.remove('hidden');
   state = 'play'; paused = false;
   lockPointer();
-  flashCenter(isArena() ? 'ARÈNE · que le meilleur gagne !' : 'Bienvenue à bord ! Saute quand tu veux.');
+  flashCenter(isArena() ? 'ARÈNE · que le meilleur gagne !' : LTM.id ? `${LTMS[LTM.id].icon} ${LTMS[LTM.id].name.toUpperCase()} · ${LTMS[LTM.id].desc}` : 'Bienvenue à bord ! Saute quand tu veux.');
+  if (!isArena() && WEATHER.kind !== 'clair') addFeed(`${WEATHER_TYPES[WEATHER.kind].icon} Météo de la partie : ${WEATHER_TYPES[WEATHER.kind].name.toLowerCase()}`);
 }
 // ---------- PLEIN ÉCRAN (bouton du salon, menu pause, touche P)
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
@@ -10780,18 +11612,25 @@ $('btnFsHome').onclick = toggleFullscreen;
 $('btnFsPause').onclick = toggleFullscreen;
 document.addEventListener('fullscreenchange', fsLabel); document.addEventListener('webkitfullscreenchange', fsLabel);
 let squad = 'solo';
-try { if (localStorage.getItem('overdrop_squad') === 'duo') squad = 'duo'; } catch (e) {}
+try { const v = localStorage.getItem('overdrop_squad'); if (v === 'duo' || v === 'squad') squad = v; } catch (e) {}
+const SQUAD_SIZE = { solo: 1, duo: 2, squad: 4 };
 function setSquad(v) {
   squad = v; try { localStorage.setItem('overdrop_squad', v); } catch (e) {}
   document.querySelectorAll('#squadSeg button').forEach(b => b.classList.toggle('sel', b.dataset.s === v));
-  $('btnSolo').textContent = v === 'duo' ? 'JOUER · DUO' : 'JOUER · SOLO';
+  $('btnSolo').textContent = 'JOUER · ' + v.toUpperCase();
+  $('squadHint').textContent = v === 'solo' ? 'Chacun pour soi · 100 combattants' : v === 'duo' ? '50 duos · un robot allié te suit, te couvre et te réanime' : '25 escouades de 4 · trois robots alliés avec toi';
 }
 $('squadSeg').onclick = e => { const b = e.target.closest('button'); if (b) setSquad(b.dataset.s); };
 setSquad(squad);
-$('btnSolo').onclick = () => startSolo({ duo: squad === 'duo' });
+$('btnSolo').onclick = () => startSolo({ size: SQUAD_SIZE[squad] });
+{ const L = LTMS[ltmOfDay()];
+  $('btnLtm').innerHTML = `${L.icon} MODE DU JOUR · ${L.name.toUpperCase()}<small>${L.desc} Change chaque jour à minuit.</small>`;
+  $('ltmSegDay').textContent = `${L.icon} Mode du jour : ${L.name}`; }
+$('btnLtm').onclick = () => startSolo({ size: SQUAD_SIZE[squad], ltm: ltmOfDay() });
+$('ltmSeg').onclick = e => { const b = e.target.closest('button'); if (!b || NET.role !== 'host') return; NET.ltm = b.dataset.l === '1' ? ltmOfDay() : null; lobbyBroadcast(); };
 // petits sons d'interface sur les boutons et onglets
 document.addEventListener('click', ev => { if (state === 'play' && !paused && !gameOver) return; const b = ev.target.closest('button, .card, .pcol'); if (b) sfx(b.classList.contains('btn') && !b.classList.contains('alt') ? 'uiBig' : 'ui', 0.7); }, true);
-$('pseudo').addEventListener('keydown', e => { if (e.key === 'Enter' && !NET.role) startSolo({ duo: squad === 'duo' }); });
+$('pseudo').addEventListener('keydown', e => { if (e.key === 'Enter' && !NET.role) startSolo({ size: SQUAD_SIZE[squad] }); });
 
 // ---------- écran de fin animé : compteurs qui défilent, barre d'XP qui se remplit, confettis en cas de victoire
 function countUp(el, to, dur = 900, fmt = v => Math.round(v).toLocaleString('fr-FR'), delay = 0) {
@@ -10897,10 +11736,10 @@ let duoWait = false;
 function onPlayerDeath() {
   player.buildMode = false;
   if (!core.used && !gameOver && !online() && !MATCH.duo) { startCore(); return; }
-  if (MATCH.duo && !gameOver && mateAlive(player)) {          // ton coéquipier est encore en vie : on le regarde jouer
+  if (MATCH.duo && !gameOver && mateAlive(player)) {          // un coéquipier est encore en vie : on le regarde jouer
     duoWait = true; spectating = true;
     spectateTarget = entities.find(e => e.alive && sameTeam(e, player));
-    flashCenter(`Éliminé · ${spectateTarget.name} continue pour ton duo`);
+    flashCenter(`Éliminé · ${spectateTarget.name} continue pour ton ${teamWord()} · il peut ramener ta carte à un terminal pour te faire revenir`);
     return;
   }
   showDeathScreen();
@@ -10925,8 +11764,8 @@ function onGameEnd(winner) {
   finishMatch(won ? 1 : (player.placement || 2), won);
   if (won) {
     $('endTitle').textContent = '#1 · DERNIER DEBOUT !'; $('endTitle').className = 'win';
-    $('endSub').textContent = MATCH.duo ? (player.alive ? 'Ton duo est le dernier debout sur l\'île !' : `${winner.name} a fini le travail pour ton duo !`) : teamWin && winner !== player ? 'Ton équipe a survécu à tous les robots !' : 'Tu es le dernier robot en vie sur l\'île.';
-    if (MATCH.duo) $('endTitle').textContent = '#1 · VICTOIRE EN DUO !';
+    $('endSub').textContent = MATCH.duo ? (player.alive ? `Ton ${teamWord()} est ${MATCH.size >= 4 ? 'la dernière debout' : 'le dernier debout'} sur l'île !` : `${winner.name} a fini le travail pour ton ${teamWord()} !`) : teamWin && winner !== player ? 'Ton équipe a survécu à tous les robots !' : 'Tu es le dernier robot en vie sur l\'île.';
+    if (MATCH.duo) $('endTitle').textContent = MATCH.size >= 4 ? '#1 · VICTOIRE EN SQUAD !' : '#1 · VICTOIRE EN DUO !';
     $('endPlace').textContent = '#1';
   } else {
     $('endTitle').textContent = 'PARTIE TERMINÉE'; $('endTitle').className = '';
@@ -11009,6 +11848,7 @@ function cycleMat() {
 function doAction(a) {
   const p = player;
   if (a === 'fullscreen') { toggleFullscreen(); return; }
+  if (a === 'ping') { if (p && !p.ko) doPing(); return; }
   if (p && p.ko && !['map', 'help', 'inventory'].includes(a)) return;
   if (a === 'fire') { clickQueued = true; return; }
   if (a === 'aim') { if (p && p.buildMode) cycleMat(); else if (settings.aimToggle) aimToggled = !aimToggled; return; }
@@ -11058,6 +11898,7 @@ function simulateClient(dt) {
   updateLoot(dt);
   updateStructures(dt);
   updateWorldObjects(dt);
+  updateEvents(dt);
   updateArena(dt);
 }
 function simulate(dt) {
@@ -11076,7 +11917,17 @@ function simulate(dt) {
   updateStructures(dt);
   updateWorldObjects(dt);
   updateArena(dt);
+  updateEvents(dt);
   if (isHost()) updateMirrors(dt);
+}
+// tout ce qui vit en cours de partie en plus du reste (cartes de réapparition, largages, événements, météo…)
+function updateEvents(dt) {
+  if (state !== 'play' || !player) return;
+  updateCards(dt);
+  updateSupplyDrops(dt);
+  updateUfoEvent(dt);
+  updateBank(dt);
+  updateWeather(dt);
 }
 // Boucle principale
 const clock = new THREE.Clock();
@@ -11101,6 +11952,7 @@ function loop() {
     updateToolsFX(dt);
     if (!updateDeathCam(dt)) updateCamera(dt);
     updateRevealMarks();
+    updatePings();
     updateTips(dt);
     // modèles : on n'affiche que les robots proches
     // au-delà de ~75 m (sans lunette), un robot est remplacé par sa silhouette simplifiée
@@ -11134,7 +11986,8 @@ function loop() {
       const f = spectating && spectateTarget ? spectateTarget : player;
       const fp = f.mode === 'ship' ? ship.pos : f.pos;
       $('zoneName').textContent = isArena() ? 'Arène céleste' : f.mode === 'ship' ? 'À bord du dirigeable' : zoneAt(fp.x, fp.z, fp.y);
-      $('coords').textContent = spectating && spectateTarget ? `Tu regardes ${spectateTarget.name}` : `Altitude ${fp.y.toFixed(0)} m`;
+      const myCard = duoWait && cards.find(c => c.owner === player);
+      $('coords').textContent = spectating && spectateTarget ? `Tu regardes ${spectateTarget.name}` + (myCard ? ` · ta carte : ${myCard.carrier ? 'portée par ' + myCard.carrier.name : 'au sol'} (${Math.max(0, Math.ceil(myCard.until - gameTime))} s)` : '') : `Altitude ${fp.y.toFixed(0)} m`;
     }
   }
   gfxTime.value += dt;
@@ -11169,7 +12022,7 @@ function generateWorld(s) {
   grassConfigure();
   $('seedInfo').textContent = `Graine de l'île : ${seed}`;
 }
-window.__game = { MATCH, sameTeam, teamsAlive, landingY, spawnDrop, get duoWait() { return duoWait; }, LODS, get paused() { return paused; }, tipState, TIPS, boards, makeTool, useTool, reveal, impulses, navFind, NAVG, navFloorAt, navCell, navLink, queryColliders, fastForward(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); } }, jump() { jumpFromShip(player); }, cam(y, p) { camYaw = y; camPitch = p; }, findInteractable, toggleInventory, doAction, openKeysModal, get keymap() { return keymap; }, get invOpen() { return invOpen; }, NET, ARENA, get loadout() { return loadout; }, endArena, openLoadout, netCreateRoom, netJoinRoom, startOnlineHost, interact, applyDamage, fireWeapon, placeStructure, buildSpec, netTick(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); if (isHost()) netHostTick(0.05); else if (isClient()) netClientTick(0.05); } }, pickupById, structures, get seed() { return seed; }, profile, mstats, finishMatch, showTab, addXP, syncPass, PASS_REWARDS, setTime(t) { gameTime = t; }, bores, LANDMARKS, POIS, train, zips, fans, canyonPoint, groundAt, terminals, repairs, power, build() { const out = []; for (const [t, y, pi] of [['wall', 0, 0], ['wall', Math.PI / 2, 0], ['wall', Math.PI, 0], ['ramp', -Math.PI / 2, 0], ['floor', 0, 0.8]]) out.push(t + ':' + placeStructure(buildSpec(player, t, y, pi), player)); return out.join(' ') + ' bois=' + player.bois; }, kill() { applyDamage(player, 999, entities.find(e => e.ai && e.alive), 'test', false); }, core, keys, place(t, y, pi) { return placeStructure(buildSpec(player, t, y, pi), player); }, toCore(e) { core.pos.copy(e.pos).y += 1; }, spawnPickup, makeWeapon, addContainer, entities, storm, ship, pickups, chests, get player() { return player; }, get time() { return gameTime; } };
+window.__game = { WEATHER, setWeather, LTM, CONFIG, startSoloLtm(id) { startSolo({ size: 1, ltm: id }); }, BANK, bankHack, UFOEV, ufoWake, ufoHack, damageDrone, supplyDrops, pickDropSpot, spawnSupplyDrop, pings, cards, doPing, carriedCard, doReboot, nearestTerminal, MATCH, sameTeam, teamsAlive, landingY, spawnDrop, get duoWait() { return duoWait; }, LODS, get paused() { return paused; }, tipState, TIPS, boards, makeTool, useTool, reveal, impulses, navFind, NAVG, navFloorAt, navCell, navLink, queryColliders, fastForward(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); } }, jump() { jumpFromShip(player); }, cam(y, p) { camYaw = y; camPitch = p; }, findInteractable, toggleInventory, doAction, openKeysModal, get keymap() { return keymap; }, get invOpen() { return invOpen; }, NET, ARENA, get loadout() { return loadout; }, endArena, openLoadout, netCreateRoom, netJoinRoom, startOnlineHost, interact, applyDamage, fireWeapon, placeStructure, buildSpec, netTick(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); if (isHost()) netHostTick(0.05); else if (isClient()) netClientTick(0.05); } }, pickupById, structures, get seed() { return seed; }, profile, mstats, finishMatch, showTab, addXP, syncPass, PASS_REWARDS, setTime(t) { gameTime = t; }, bores, LANDMARKS, POIS, train, zips, fans, canyonPoint, groundAt, terminals, repairs, power, build() { const out = []; for (const [t, y, pi] of [['wall', 0, 0], ['wall', Math.PI / 2, 0], ['wall', Math.PI, 0], ['ramp', -Math.PI / 2, 0], ['floor', 0, 0.8]]) out.push(t + ':' + placeStructure(buildSpec(player, t, y, pi), player)); return out.join(' ') + ' bois=' + player.bois; }, kill() { applyDamage(player, 999, entities.find(e => e.ai && e.alive), 'test', false); }, core, keys, place(t, y, pi) { return placeStructure(buildSpec(player, t, y, pi), player); }, toCore(e) { core.pos.copy(e.pos).y += 1; }, spawnPickup, makeWeapon, addContainer, entities, storm, ship, pickups, chests, get player() { return player; }, get time() { return gameTime; } };
 loop();
 setTimeout(() => {
   const urlSeed = new URLSearchParams(location.search).get('seed');
