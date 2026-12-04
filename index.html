@@ -706,6 +706,7 @@ const POIS = [
   { name: 'La Centrale',             type: 'centrale',x: 340,  z: -30,  r: 65 },
   { name: 'La Forge',                type: 'forge',   x: -330, z: 60,   r: 60 },
   { name: 'Le Cargo échoué',         type: 'cargo',   x: 0,    z: 0,    r: 0, zr: 45 },
+  { name: 'Marais Brumeux',          type: 'marais',  x: -110, z: 290,  r: 0, zr: 92 },
   { name: 'Soucoupe Écrasée',        type: 'ovni',    x: -90,  z: -140, r: 96, zr: 84, lz: 64 },
 ];
 let seed, rng, lootRng, noiseA, noiseB, noiseC, heights, VN;
@@ -775,6 +776,7 @@ function terrainColorHex(x, z, h, ny) {
     else if (d < p.r * 0.5) hex = 0xc8ad7a;
   }
   if (h >= 0.5) { const u = ufoColor(x, z, h); if (u) hex = u; }
+  if (swampW(x, z) > 0.08) hex = noiseC.noise(x * 0.08, z * 0.08) > 0 ? 0x4f5a2e : 0x5c4a32;
   if (h >= 0.5 && ny >= 0.72) {
     const q = canyonQuery(x, z);
     if (q && q.d < CAN_BANK) hex = q.d < CAN_BED ? 0x5a6b5a : 0xcdbb8a;
@@ -1251,6 +1253,7 @@ function buildPOIs() {
       else dock(p.x, y0, p.z + Math.sign(p.z) * p.r * 0.55, 'z', Math.sign(p.z), 44);
     }
     else if (p.type === 'ville') buildCity(p);
+    else if (p.type === 'marais') buildSwamp(p);
     else if (p.type === 'usine') {
       house(p.x, y0, p.z - 6, 30, 20, 9, { wall: 0xa9aeb5, roof: 0x5c6168, door: 's', doorW: 5, doorH: 4.5, pyramid: false, floor: 0x7c7f84 });
       cylinder(p.x + 9, y0 + 9.3, p.z - 12, 1.3, 14, 0x8a4a3a);
@@ -1668,6 +1671,15 @@ function setupLayout() {
   const pf = city.y - 4.6;
   addBore({ name: 'Parking de Néo-Verre', style: 'parking', ax: city.x - 42, az: city.z + 38, bx: city.x - 16, bz: city.z + 38, halfW: 3.6, height: 4.0, fa: city.y, fb: pf, forceOpen: true, noCarveB: true });
   addBore({ name: 'Parking de Néo-Verre', style: 'parking', ax: city.x - 16, az: city.z + 38, bx: city.x + 18, bz: city.z + 38, halfW: 9, height: 4.0, fa: pf, fb: pf, closedA: true, openA: 3.6, closedB: true, noCarve: true, chamber: true });
+  // bunker oublié (secret) : un couloir qui s'enfonce dans le flanc ouest de la Crête, puis une salle
+  {
+    const ang = 200 * Math.PI / 180, ux = -Math.cos(ang), uz = -Math.sin(ang);
+    const A = [300 + Math.cos(ang) * 190, -260 + Math.sin(ang) * 190], fa = Math.max(3, rawHeight(A[0], A[1]));
+    const B = [A[0] + ux * 22, A[1] + uz * 22], C2 = [B[0] + ux * 16, B[1] + uz * 16];
+    addBore({ name: 'Bunker oublié', style: 'parking', ax: A[0], az: A[1], bx: B[0], bz: B[1], halfW: 1.9, height: 3.0, fa, fb: fa - 1.5 });
+    addBore({ name: 'Bunker oublié', style: 'parking', ax: B[0], az: B[1], bx: C2[0], bz: C2[1], halfW: 6, height: 3.6, fa: fa - 1.5, fb: fa - 1.5, closedA: true, openA: 1.9, closedB: true, noCarve: true, chamber: true, bunker: true });
+    pads.push({ x: A[0] - ux * 5, z: A[1] - uz * 5, r: 9, y: fa });
+  }
   setupCanyon();
 }
 // ---------- soucoupe écrasée : cratère d'impact + longue tranchée de glissement
@@ -1703,6 +1715,123 @@ function ufoColor(x, z, h) {
   return 0;
 }
 // relief avant le canyon (utilisé aussi pour placer les ponts)
+// ---------- MARAIS BRUMEUX : cuvette de vase et de mares, cabanes sur pilotis, pontons, arbres morts, roseaux, brume
+const SWAMP = { x: -110, z: 290, r: 92, mists: [], flies: null };
+const swampW = (x, z) => { const d = Math.hypot(x - SWAMP.x, z - SWAMP.z); return d >= SWAMP.r ? 0 : 1 - smoothstep(SWAMP.r * 0.55, SWAMP.r, d); };
+function swampShape(x, z, h) {
+  const w = swampW(x, z);
+  if (w <= 0) return h;
+  const target = 0.45 + noiseC.fbm(x * 0.05 + 7, z * 0.05 - 3, 3) * 1.9 + noiseB.noise(x * 0.012, z * 0.012) * 0.6;
+  return h + (target - h) * w;
+}
+function swampGroundY(x, z) { return Math.max(groundHeight(x, z), CONFIG.WATER); }
+// passerelle basse en planches : suit le terrain (jamais plus de quelques cm à enjamber)
+function boardwalk(x0, z0, x1, z1) {
+  const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 2)), ux = (x1 - x0) / L, uz = (z1 - z0) / L, rot = Math.atan2(-uz, ux);
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
+    const y = swampGroundY(x, z) + 0.14;
+    rbox(x, y - 0.09, z, L / n + 0.08, 0.18, 2.0, rot, i % 2 ? 0x7a5c3a : 0x6e5233);
+    if (i % 2 === 0) for (const s of [-1, 1]) box(x - uz * s * 1.05, y - 0.5, z + ux * s * 1.05, 0.18, 1.0, 0.18, 0x4a3a28, false);
+  }
+}
+function stiltHut(x, z, Y, w, d, door, big) {
+  const R = rng;
+  house(x, Y, z, w, d, big ? 3.6 : 3.0, { wall: [0x6b5a45, 0x5e5040, 0x766248][Math.floor(R() * 3)], roof: big ? 0x3e4a30 : 0x4a5a3a, door, floor: 0x5a4632, roofH: big ? 2.8 : 2.0 });
+  // pilotis
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const px = x + sx * (w / 2 - 0.4), pz = z + sz * (d / 2 - 0.4), g = groundHeight(px, pz) - 0.6; box(px, (g + Y - 0.5) / 2, pz, 0.35, Y - 0.5 - g, 0.35, 0x4a3a28); }
+  // escalier jusqu'à la porte
+  const dir = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[door];
+  const edge = door === 'n' || door === 's' ? d / 2 : w / 2;
+  const gx = x + dir[0] * (edge + 3), gz = z + dir[1] * (edge + 3), gy = swampGroundY(gx, gz);
+  const rise = Y - gy, n = Math.max(1, Math.round(rise / 0.34)), run = n * 0.36;
+  const sx0 = x + dir[0] * (edge + run), sz0 = z + dir[1] * (edge + run);
+  const axis = dir[0] ? 'x' : 'z', sdir = -(dir[0] || dir[1]);
+  stairs(sx0, sz0, Y - rise, axis, sdir, rise, 1.5, 0x6e5233);
+  // ponton qui part du bas de l'escalier
+  return { x: x + dir[0] * (edge + run + 0.6), z: z + dir[1] * (edge + run + 0.6) };
+}
+function deadTree(x, z, s) {
+  const g = swampGroundY(x, z) - 0.3, H = (5 + rng() * 3) * s;
+  cylinder(x, g, z, 0.32 * s, H, 0x5a5046);
+  for (let k = 0; k < 4; k++) {
+    const a = rng() * Math.PI * 2, y = g + H * (0.45 + k * 0.13), L = (1.6 + rng() * 1.4) * s;
+    _mq.setFromEuler(new THREE.Euler(0, -a, 0.75 + rng() * 0.4));
+    pushStaticM(GEO.box, _mm.compose(_mv.set(x + Math.cos(a) * L * 0.42, y + L * 0.25, z + Math.sin(a) * L * 0.42), _mq, _ms.set(L, 0.16 * s, 0.16 * s)), 0x5a5046);
+  }
+}
+function mistTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+function buildSwamp(p) {
+  const R = rng, X = SWAMP.x, Z = SWAMP.z;
+  // cabanes sur pilotis autour de la grande salle, reliées par des pontons
+  const Y = 2.4;
+  const hall = stiltHut(X, Z, Y, 12, 9, 'n', true);
+  chestSpots.push({ x: X + 4.6, y: Y + 0.05, z: Z + 3.2, nav: null, reachable: false, rich: true });
+  const huts = [[-34, -22, 'e'], [30, -26, 'w'], [-36, 26, 'e'], [32, 24, 'w'], [2, 40, 'n']];
+  for (const [dx, dz, door] of huts) {
+    const foot = stiltHut(X + dx, Z + dz, Y, 7, 6, door, false);
+    boardwalk(foot.x, foot.z, hall.x + (dx < 0 ? -3 : 3), hall.z - 1);
+  }
+  boardwalk(hall.x, hall.z, X, Z - 52);
+  lootSpots.push({ x: X - 10, y: null, z: Z - 20 }, { x: X + 12, y: null, z: Z - 18 }, { x: X - 20, y: null, z: Z + 6 }, { x: X + 22, y: null, z: Z + 4 });
+  // arbres morts
+  for (let k = 0; k < 34; k++) {
+    const a = R() * Math.PI * 2, d = 12 + R() * (SWAMP.r - 18), x = X + Math.cos(a) * d, z = Z + Math.sin(a) * d;
+    if (pointBlocked(x, swampGroundY(x, z) + 1, z, 2.5)) continue;
+    deadTree(x, z, 0.8 + R() * 0.6);
+  }
+  // roseaux et nénuphars (décor, sans collision)
+  for (let k = 0; k < 420; k++) {
+    const a = R() * Math.PI * 2, d = R() * SWAMP.r * 0.95, x = X + Math.cos(a) * d, z = Z + Math.sin(a) * d, gy = groundHeight(x, z);
+    if (gy < -0.05 && R() < 0.45) {                         // nénuphar sur l'eau
+      _mq.identity(); pushStaticM(GEO.cyl, _mm.compose(_mv.set(x, CONFIG.WATER + 0.08, z), _mq, _ms.set(0.45 + R() * 0.3, 0.02, 0.45 + R() * 0.3)), R() < 0.5 ? 0x4f7a3a : 0x5d8a40);
+      if (R() < 0.25) pushStatic(GEO.box, x + 0.1, CONFIG.WATER + 0.14, z, 0.14, 0.1, 0.14, 0xf2a6c8);
+      continue;
+    }
+    if (gy > 1.4) continue;
+    const by = Math.max(gy, CONFIG.WATER) - 0.1, col = R() < 0.5 ? 0x9aa84a : 0x7d8f3a;
+    for (let j = 0; j < 5; j++) { const h = 1.0 + R() * 0.9; _mq.setFromEuler(new THREE.Euler((R() - 0.5) * 0.25, 0, (R() - 0.5) * 0.25)); pushStaticM(GEO.box, _mm.compose(_mv.set(x + (R() - 0.5) * 0.7, by + h / 2, z + (R() - 0.5) * 0.7), _mq, _ms.set(0.05, h, 0.05)), col); }
+  }
+  // nappes de brume au ras de l'eau
+  const tex = mistTexture();
+  for (let k = 0; k < 16; k++) {
+    const a = R() * Math.PI * 2, d = R() * SWAMP.r * 0.8;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, color: 0xdfe6dc }));
+    const s = 26 + R() * 22; m.scale.set(s, 1, s * (0.6 + R() * 0.5));
+    m.position.set(X + Math.cos(a) * d, 1.0 + R() * 1.4, Z + Math.sin(a) * d); m.renderOrder = 3;
+    scene.add(m); SWAMP.mists.push({ m, a, d, sp: (R() < 0.5 ? -1 : 1) * (0.01 + R() * 0.02), y: m.position.y });
+  }
+  // lucioles (la nuit)
+  const n = 90, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const a = R() * Math.PI * 2, d = R() * SWAMP.r * 0.75; pos.set([X + Math.cos(a) * d, 0.8 + R() * 2.5, Z + Math.sin(a) * d], i * 3); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  SWAMP.flies = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xd8ff6a, size: 0.35, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  SWAMP.flies.userData.base = pos.slice();
+  scene.add(SWAMP.flies);
+}
+function updateSwamp(dt) {
+  if (!SWAMP.flies) return;
+  const near = Math.hypot(camera.position.x - SWAMP.x, camera.position.z - SWAMP.z) < SWAMP.r + 140;
+  for (const s of SWAMP.mists) {
+    s.m.visible = near; if (!near) continue;
+    s.a += s.sp * dt;
+    s.m.position.x = SWAMP.x + Math.cos(s.a) * s.d; s.m.position.z = SWAMP.z + Math.sin(s.a) * s.d;
+    s.m.position.y = s.y + Math.sin(gfxTime.value * 0.3 + s.d) * 0.25;
+    s.m.material.opacity = 0.42 + 0.25 * world.night;
+  }
+  SWAMP.flies.visible = near && world.night > 0.3;
+  if (SWAMP.flies.visible) {
+    SWAMP.flies.material.opacity = smoothstep(0.3, 0.8, world.night) * (0.6 + 0.4 * Math.sin(gfxTime.value * 3));
+    const a = SWAMP.flies.geometry.attributes.position.array, b = SWAMP.flies.userData.base, t = gfxTime.value;
+    for (let i = 0; i < a.length; i += 3) { a[i] = b[i] + Math.sin(t * 0.7 + i) * 0.8; a[i + 1] = b[i + 1] + Math.sin(t * 1.3 + i * 0.5) * 0.4; a[i + 2] = b[i + 2] + Math.cos(t * 0.6 + i) * 0.8; }
+    SWAMP.flies.geometry.attributes.position.needsUpdate = true;
+  }
+}
 function heightFnBase(x, z) {
   let h = rawHeight(x, z);
   for (const p of POIS) {
@@ -1711,6 +1840,7 @@ function heightFnBase(x, z) {
     if (d < p.r) { const w = 1 - smoothstep(p.r * (p.flat || 0.6), p.r, d); h += (p.y - h) * w; }
   }
   for (const p of POIS) if (p.type === 'ovni') h = ufoCrater(p, x, z, h);
+  h = swampShape(x, z, h);
   for (const pd of pads) {
     const d = Math.hypot(x - pd.x, z - pd.z);
     if (d < pd.r) { const w = 1 - smoothstep(pd.r * 0.5, pd.r, d); h += (pd.y - h) * w; }
@@ -1744,6 +1874,7 @@ function isReserved(x, z, m = 0) {
     if (a > -9 && a < b.len + 9 && Math.abs(l) < b.halfW + 6 + m) return true;
   }
   for (const L of LANDMARKS) if (Math.hypot(x - L.x, z - L.z) < L.r + m) return true;
+  if (Math.hypot(x - SWAMP.x, z - SWAMP.z) < SWAMP.r * 0.92 + m) return true;
   for (const r of reservedCircles) if (Math.hypot(x - r.x, z - r.z) < r.r + m) return true;
   return false;
 }
@@ -2449,6 +2580,7 @@ function buildCargo(p) {
   chestSpots.push({ x: cx + 16, y: floorY, z: cz - land * 3.5, nav: null, reachable: false });
   lootSpots.push({ x: cx - 18, y: floorY, z: cz }, { x: cx + 8, y: deck, z: cz }, { x: cx - 2, y: deck, z: cz + 4 });
   addRepair(cx + 2, cz + land * 4, deck, 0);
+  buildCargoSecret(cx, cz, L, W, floorY, deck, land, wallCol);
   const [dxOut, dzOut] = dryPoint(cx + 10 - p.dir.x * 40, cz - p.dir.z * 40, -p.dir.x, -p.dir.z);
   addZip(cx + L / 2 - 7, deck + 7 + 3.2, cz + land * 3, dxOut, groundHeight(dxOut, dzOut) + 3.2, dzOut);
   const [fxo, fzo] = dryPoint(cx - 18 - p.dir.x * 22, cz - p.dir.z * 22, -p.dir.x, -p.dir.z);
@@ -2624,7 +2756,8 @@ function buildBores() {
       const [lx, lz] = boreWorld(b, b.len - 8, 1.5);
       lootSpots.push({ x: lx, y: boreFloor(b, (b.len - 8) / b.len), z: lz });
     }
-    if (b.chamber) {
+    if (b.bunker) buildBunkerRoom(b);
+    else if (b.chamber) {
       for (let a = 6; a < b.len - 2; a += 8) for (const s of [-1, 1]) {
         const [px, pz] = boreWorld(b, a, s * 4.5);
         box(px, b.fa + b.height / 2, pz, 0.7, b.height, 0.7, 0xc8ccd2);
@@ -3590,13 +3723,15 @@ function terrainVertexColor(x, z, h, ny, out) {
   const hex = terrainColorHex(x, z, h, ny);
   if (hex === 0x5aa83c || hex === 0x6dbd47) out.setHex(0x6dbd47).lerp(_c2.setHex(0x4e9c34), smoothstep(-0.15, 0.35, noiseC.noise(x * 0.02, z * 0.02)));
   else out.setHex(hex);
+  const sw = swampW(x, z);                     // marais : mousse sombre et vase
+  if (sw > 0) out.lerp(_c2.setHex(noiseC.noise(x * 0.08, z * 0.08) > 0 ? 0x4f5a2e : 0x5c4a32), Math.min(1, sw * 1.2) * 0.85);
   return out;
 }
 
 // --- mer : vagues, reflets du ciel, soleil scintillant, eau turquoise près des plages, écume sur le rivage
 const WATERU = {
   uShallow: { value: new THREE.Color(0x30dccf) }, uDeep: { value: new THREE.Color(0x0e5cb8) }, uFoamC: { value: new THREE.Color(0xf4fbff) },
-  uHeight: { value: null }, uHM: { value: new THREE.Vector3(HALF, CONFIG.CELL, 1) }, uLevel: { value: CONFIG.WATER },
+  uHeight: { value: null }, uHM: { value: new THREE.Vector3(HALF, CONFIG.CELL, 1) }, uLevel: { value: CONFIG.WATER }, uSwamp: { value: new THREE.Vector3(SWAMP.x, SWAMP.z, SWAMP.r) },
 };
 const WATER_GLSL = `
 uniform vec3 uShallow, uDeep, uFoamC, uWaterLight; uniform float uTime, uSunVis;
@@ -3621,7 +3756,7 @@ function seaMaterial() {
       #include <fog_vertex>
       }`,
     fragmentShader: NOISE_GLSL + SKY_GLSL + WATER_GLSL + `
-      uniform sampler2D uHeight; uniform vec3 uHM; uniform float uLevel;
+      uniform sampler2D uHeight; uniform vec3 uHM, uSwamp; uniform float uLevel;
       varying vec3 vW;
       #include <fog_pars_fragment>
       float terrainH(vec2 xz) {
@@ -3639,6 +3774,8 @@ function seaMaterial() {
         float depth = uLevel - terrainH(p);
         float dk = smoothstep(0.0, 7.0, depth);
         vec3 base = mix(uShallow, uDeep, dk);
+        float swp = 1.0 - smoothstep(uSwamp.z * 0.6, uSwamp.z * 1.02, length(p - uSwamp.xy));      // eau trouble du marais
+        base = mix(base, vec3(0.16, 0.2, 0.1) + vec3(0.03, 0.05, 0.0) * gNoise(p * 0.15), swp * 0.9);
         float ca = smoothstep(0.58, 0.8, gNoise(p * 0.8 + vec2(t * 0.3, t * 0.2)) * 0.6 + gNoise(p * 1.9 - vec2(t * 0.2, 0.0)) * 0.4);
         base *= 1.0 + ca * (1.0 - smoothstep(0.0, 3.0, depth)) * 0.25;
         vec3 col = base * uWaterLight;
@@ -3651,10 +3788,11 @@ function seaMaterial() {
         float band = sin(depth * 6.5 - t * 1.7 + fn * 5.0) * 0.5 + 0.5;
         float foam = smoothstep(0.72, 0.96, band) * (1.0 - smoothstep(0.15, 1.1, depth)) * 0.85;
         foam = max(foam, 1.0 - smoothstep(0.02, 0.16 + fn * 0.16, depth));
-        foam *= smoothstep(-0.3, 0.02, depth);
+        foam *= smoothstep(-0.3, 0.02, depth) * (1.0 - swp * 0.85);
         col = mix(col, uFoamC * uWaterLight * 1.05, clamp(foam, 0.0, 1.0) * 0.92);
         float alpha = max(mix(0.5, 0.95, dk), foam);
         alpha = mix(alpha, 1.0, smoothstep(90.0, 380.0, dist));
+        alpha = mix(alpha, 0.93, swp);
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -6350,6 +6488,7 @@ function updateModel(e, dt) {
     M.head.rotation.x = -0.9;
     return;
   }
+  if (vehPose(e, M)) return;
   // hoverboard : debout de profil sur la planche, genoux fléchis, bras pour l'équilibre
   const riding = e.board || (e.netBoard && e !== player);
   if (riding && !M.board) { M.board = boardMesh(); M.board.position.y = 0.3; M.root.add(M.board); }
@@ -7001,6 +7140,7 @@ const allyStanding = t => entities.some(e => sameTeam(e, t) && e.alive && !e.ko 
 const canKO = t => teamMode() && !isArena() && (t.human || t === player) && !t.ko && allyStanding(t);
 function goKO(t, attacker, wn) {
   if (t.board) dismountBoard(t);
+  if (t.veh) dismountVehicle(t);
   t.ko = true; t.hp = 1; t.shield = 0; t.koHp = 100;
   t.koBy = attacker && attacker !== t ? attacker : null; t.koWn = wn;
   t.buildMode = false; t.channel = null; t.healT = 0; t.reloadT = 0; t.aiming = false;
@@ -7594,6 +7734,75 @@ function applyWeatherSky() {
   if (WEATHER.flash) hemi.intensity += WEATHER.flash * 1.6;
 }
 
+// ---------- SECRETS : bunker oublié sous la Crête, salle cachée du cargo (récompense la première fois)
+const SECRETS = { found: new Set() };
+const CARGO_SECRET = { panel: null, col: null, lever: null, handle: null, open: false, t: 0, y0: 0 };
+function secretFound(id, name) {
+  if (SECRETS.found.has(id)) return;
+  SECRETS.found.add(id);
+  flashCenter(`🔓 SECRET DÉCOUVERT : ${name}`); sfx('chest', 1.2);
+  profile.secrets = profile.secrets || [];
+  if (!profile.secrets.includes(id)) { profile.secrets.push(id); profile.boulons += 100; saveProfile(); toast(`Secret découvert pour la première fois : +100 Boulons (${profile.secrets.length}/2)`); }
+}
+function buildBunkerRoom(b) {
+  const zone = b.name, f = b.fa, rot = Math.atan2(-b.uz, b.ux);
+  const P = (a, l) => boreWorld(b, a, l);
+  // sacs de sable à l'entrée, étagères, couchettes, table des cartes, râtelier
+  for (const s of [-1, 1]) { const [x, z] = P(1.6, s * 3.6); rbox(x, f + 0.45, z, 1.2, 0.9, 2.6, rot, 0x8a7a55); }
+  for (let a = 3; a < b.len - 3; a += 3.2) { const [x, z] = P(a, -(b.halfW - 0.5)); rbox(x, f + 1.1, z, 2.6, 2.2, 0.7, rot, 0x4a5a3a); rbox(x, f + 1.2, z, 2.4, 0.08, 0.72, rot, 0x2d3240, false); }
+  for (let k = 0; k < 2; k++) { const [x, z] = P(5 + k * 4, b.halfW - 1.0); rbox(x, f + 0.5, z, 2.0, 0.25, 0.9, rot, 0x5a6b4a); rbox(x, f + 1.6, z, 2.0, 0.25, 0.9, rot, 0x5a6b4a); }
+  { const [x, z] = P(b.len / 2, 0); rbox(x, f + 0.45, z, 2.4, 0.9, 1.4, rot, 0x6b4b2c); glowBox(x, f + 0.93, z, 1.6, 0.04, 1.0, 0x7dff6a, zone, rot); }
+  { const [x, z] = P(b.len - 1.0, 2.5); glowBox(x, f + 1.5, z, 0.5, 0.35, 0.3, 0x5ff3ff, zone, rot); }
+  for (let k = 0; k < 5; k++) { const [x, z] = P(3 + k * 0.8, b.halfW - 2.6); cylinder(x, f, z, 0.32, 0.9, 0x55603a); }
+  const [c1x, c1z] = P(b.len - 1.6, -3.2), [c2x, c2z] = P(b.len - 1.6, 3.2);
+  chestSpots.push({ x: c1x, y: f, z: c1z, nav: null, reachable: false, rich: true, force: 'rocket' });
+  chestSpots.push({ x: c2x, y: f, z: c2z, nav: null, reachable: false, rich: true, force: 'sniper' });
+  for (let k = 0; k < 3; k++) { const [x, z] = P(4 + k * 4, 2.6); ammoSpots.push({ x, y: f, z }); }
+}
+function buildCargoSecret(cx, cz, L, W, floorY, deck, land, wallCol) {
+  const bx = cx + L / 2 - 5.2, z0 = cz - W / 2 + 0.6, z1 = cz + W / 2 - 0.6, H = deck - floorY - 0.3, dw = 1.8, dh = 2.5;
+  const lw = (z1 - z0 - dw) / 2;
+  box(bx, floorY + H / 2, z0 + lw / 2, 0.4, H, lw, wallCol);
+  box(bx, floorY + H / 2, z1 - lw / 2, 0.4, H, lw, wallCol);
+  box(bx, floorY + dh + (H - dh) / 2, cz, 0.4, H - dh, dw, wallCol);
+  // panneau mobile (identique au mur)
+  const panel = new THREE.Mesh(boxGeo(0.38, dh, dw), new THREE.MeshLambertMaterial({ color: wallCol }));
+  panel.position.set(bx, floorY + dh / 2, cz); scene.add(panel);
+  CARGO_SECRET.panel = panel; CARGO_SECRET.y0 = panel.position.y;
+  CARGO_SECRET.col = addCollider(bx - 0.2, floorY, cz - dw / 2, bx + 0.2, floorY + dh, cz + dw / 2);
+  // levier rouillé, contre la coque, un peu plus loin
+  const lz = cz - land * (W / 2 - 0.75), lx = cx + 21;
+  box(lx, floorY + 1.2, lz, 0.3, 0.5, 0.2, 0x3a3f47, false);
+  const handle = new THREE.Mesh(boxGeo(0.08, 0.5, 0.08), new THREE.MeshLambertMaterial({ color: 0xc0392b }));
+  handle.position.set(lx, floorY + 1.45, lz + land * 0.15); handle.rotation.x = land * 0.5; scene.add(handle);
+  CARGO_SECRET.lever = new THREE.Vector3(lx, floorY, lz); CARGO_SECRET.handle = handle;
+  // trésor du capitaine
+  const tx = cx + L / 2 - 2.6;
+  chestSpots.push({ x: tx, y: floorY, z: cz - 3.5, nav: null, reachable: false, rich: true, force: 'shotgun' });
+  chestSpots.push({ x: tx, y: floorY, z: cz + 3.5, nav: null, reachable: false, rich: true });
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4 - i; j++) box(tx + 0.3 - j * 0.6 + i * 0.3, floorY + 0.1 + i * 0.2, cz, 0.55, 0.2, 0.3, 0xe0b53a, false);
+  glowBox(tx - 1, floorY + 3.2, cz, 0.3, 0.3, 0.3, 0xffd23f, 'Le Cargo échoué');
+}
+function openCargoSecret(by) {
+  if (CARGO_SECRET.open || !CARGO_SECRET.panel) return;
+  if (isClient() && by === player) { netSend({ t: 'lever' }); return; }
+  CARGO_SECRET.open = true; CARGO_SECRET.t = 0;
+  removeCollider(CARGO_SECRET.col);
+  CARGO_SECRET.handle.rotation.x *= -1;
+  sfx('open', 1.2, CARGO_SECRET.panel.position.clone());
+  if (isHost()) netBroadcast({ t: 'lever' });
+  if (by === player) secretFound('cargo', 'la salle cachée du cargo');
+  else if (player && player.alive && player.pos.distanceTo(CARGO_SECRET.panel.position) < 25) flashCenter('Un mur du cargo vient de s\'ouvrir…');
+}
+function updateSecrets(dt) {
+  if (CARGO_SECRET.open && CARGO_SECRET.t < 1) { CARGO_SECRET.t = Math.min(1, CARGO_SECRET.t + dt / 1.8); CARGO_SECRET.panel.position.y = CARGO_SECRET.y0 - 2.55 * CARGO_SECRET.t; }
+  if (player && player.alive && !SECRETS.found.has('bunker') && player.mode === 'ground') {
+    const bi = boreAt(player.pos.x, player.pos.y + 0.5, player.pos.z);
+    if (bi && bi.b.bunker) secretFound('bunker', 'le bunker oublié de la Crête Givrée');
+  }
+  if (player && player.alive && !SECRETS.found.has('cargo') && CARGO_SECRET.open && CARGO_SECRET.panel && player.pos.distanceTo(CARGO_SECRET.panel.position) < 3) secretFound('cargo', 'la salle cachée du cargo');
+}
+
 // ---------- RÉAPPARITION : un coéquipier éliminé lâche sa carte ; on l'apporte à un terminal pour le faire revenir
 const cards = [];                    // { id, owner, pos, carrier, until, mesh }
 let cardSeq = 0;
@@ -7700,6 +7909,7 @@ function aliveCount() { let n = 0; for (const e of entities) if (e.alive) n++; r
 function eliminate(t, killer, weaponName, storm) {
   t.ko = false;
   if (t.board) dismountBoard(t);
+  if (t.veh) dismountVehicle(t);
   t.placement = MATCH.duo ? teamsAlive() : aliveCount();
   t.alive = false; t.hp = 0; t.shield = 0;
   t.model.root.visible = false;
@@ -9108,6 +9318,8 @@ function updatePlayer(dt) {
   } else if (e.grapple) {
     e.crouch = false; e.h = CONFIG.PLAYER_H; e.sprint = false; e.moving = true;
     updateGrapple(e, dt);
+  } else if (e.veh) {
+    updateVehRide(e, dt);
   } else if (e.board) {
     updateBoardRide(e, wx, wz, len, dt);
   } else if (e.mantle) {
@@ -9142,7 +9354,7 @@ function updatePlayer(dt) {
   recoverRecoil(dt);
   autoPickupAmmo(e);
   // tir / soin
-  const it = e.buildMode || e.board || e.mantle ? null : e.inv[e.sel];
+  const it = e.buildMode || e.board || e.veh || e.mantle ? null : e.inv[e.sel];
   if (it && it.kind === 'weapon') {
     const d = WEAPONS[it.type];
     // rechargement automatique : chargeur vide (arme ramassée vide ou dernière balle tirée) → on recharge tout seul
@@ -9185,6 +9397,7 @@ function interact() {
   const t = findInteractable();
   if (!t) return;
   if (t.revive) { startChannel(e, 'revive', { zone: null, target: t.revive, pos: t.revive.pos }, 4); return; }
+  if (t.lever) { openCargoSecret(e); return; }
   if (t.bank !== undefined) {
     if (BANK.hacked[t.bank]) { flashCenter('Ce panneau est déjà piraté'); return; }
     if (gameTime < BANK.lock) { flashCenter(`Panneaux verrouillés encore ${Math.ceil(BANK.lock - gameTime)} s`); return; }
@@ -9192,6 +9405,8 @@ function interact() {
   }
   if (t.ufo) { startChannel(e, 'ufo', { zone: null, pos: t.ufo }, 10); flashCenter('Piratage en cours : ne bouge pas, chaque tir reçu l\'interrompt !'); return; }
   if (t.reboot) { startChannel(e, 'reboot', { zone: null, card: t.card, term: t.reboot, pos: t.reboot.pos }, 4); return; }
+  if (t.vehOff) { dismountVehicle(e); return; }
+  if (t.veh) { mountVehicle(e, t.veh); return; }
   if (t.dismount) { dismountBoard(e); return; }
   if (t.board) { mountBoard(e, t.board); return; }
   if (t.chest) { openChest(t.chest, e); return; }
@@ -9366,6 +9581,228 @@ function updateBoardRide(e, wx, wz, len, dt) {
     FX.glow.spawn(e.pos.x + cx * s * 0.55, e.pos.y + 0.1, e.pos.z + sz * s * 0.55, -v.x * 0.1, -0.5, -v.z * 0.1, 0.25, 0.35, 0.1, 0.8, 2.6, 3, 1, 0, 0);
     if (boost) FX.glow.spawn(e.pos.x - v.x * 0.05, e.pos.y + 0.2, e.pos.z - v.z * 0.05, -v.x * 0.2, 0, -v.z * 0.2, 0.2, 0.5, 0.15, 3.5, 1.8, 0.6, 1, 0, 0);
   }
+}
+// =====================================================================
+// VÉHICULES : quad (sur terre) et bateau (rivière, mer, mares)
+// =====================================================================
+const vehicles = [];
+const VEH = {
+  quad: { name: 'Quad', top: 23, boost: 30, acc: 11, brake: 22, turn: 1.6, rev: 8 },
+  boat: { name: 'Bateau', top: 20, boost: 26, acc: 8, brake: 12, turn: 1.7, rev: 6 },
+};
+function vehMesh(type) {
+  const g = new THREE.Group(), wheels = [];
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+  if (type === 'quad') {
+    const body = paintMat(0xe0782f, 'gloss'), dark = paintMat(0x22262e, 'matte'), steel = paintMat(0x9aa3ad, 'metal');
+    add(rboxGeo(1.15, 0.38, 1.9), body, 0, 0.62, 0);
+    add(rboxGeo(1.3, 0.12, 0.7), body, 0, 0.83, -0.78);              // garde-boue avant
+    add(rboxGeo(1.3, 0.12, 0.62), body, 0, 0.83, 0.8);               // porte-bagages
+    add(rboxGeo(0.5, 0.16, 0.8), dark, 0, 0.9, 0.12);                 // selle
+    add(rcylGeo(0.035, 0.035, 0.95, 8), steel, 0, 1.1, -0.62).rotation.z = Math.PI / 2;   // guidon
+    add(rcylGeo(0.04, 0.04, 0.35, 8), steel, 0, 0.95, -0.55);
+    for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.16, 0.1, 0.04), glowMat(0xfff0c0, 2.4), s * 0.3, 0.72, -0.96);
+    for (const [x, z] of [[-0.62, -0.68], [0.62, -0.68], [-0.62, 0.7], [0.62, 0.7]]) {
+      const w = add(new THREE.CylinderGeometry(0.36, 0.36, 0.32, 14).rotateZ(Math.PI / 2), dark, x, 0.36, z);
+      add(new THREE.CylinderGeometry(0.16, 0.16, 0.34, 10).rotateZ(Math.PI / 2), steel, x, 0.36, z);
+      wheels.push(w);
+    }
+  } else {
+    const hull = paintMat(0xf2f4f8, 'gloss'), stripe = paintMat(0x2f6bff, 'gloss'), dark = paintMat(0x22262e, 'matte');
+    const shape = new THREE.Shape(); shape.moveTo(-0.85, 1.4); shape.lineTo(0.85, 1.4); shape.lineTo(0.95, -0.6); shape.lineTo(0, -1.9); shape.lineTo(-0.95, -0.6); shape.closePath();
+    const hg = new THREE.ExtrudeGeometry(shape, { depth: 0.55, bevelEnabled: false }).rotateX(Math.PI / 2); hg.translate(0, 0.6, 0);
+    add(hg, hull, 0, 0, 0);
+    add(rboxGeo(1.92, 0.12, 2.0), stripe, 0, 0.28, 0.35);
+    add(rboxGeo(0.55, 0.3, 0.6), dark, 0, 0.75, 0.55);                // siège
+    add(rboxGeo(1.0, 0.45, 0.06), paintMat(0x9fe8ff, 'glass'), 0, 0.95, -0.35).rotation.x = -0.4;   // pare-brise
+    const motor = add(rboxGeo(0.35, 0.7, 0.4), dark, 0, 0.55, 1.55);
+    add(new THREE.BoxGeometry(0.12, 0.08, 0.04), glowMat(0x7dff6a, 2.4), 0.6, 0.62, -0.9);
+    add(new THREE.BoxGeometry(0.12, 0.08, 0.04), glowMat(0xff3048, 2.4), -0.6, 0.62, -0.9);
+    wheels.push(motor);
+  }
+  g.userData.wheels = wheels; g.userData.type = type;
+  return g;
+}
+// véhicule garé : toutes les pièces fusionnées en un seul objet (un seul appel de dessin)
+const vehMergedCache = {};
+function vehMeshMerged(type) {
+  if (!vehMergedCache[type]) {
+    const grp = vehMesh(type); grp.updateMatrixWorld(true);
+    const parts = [];
+    grp.traverse(o => {
+      if (!o.isMesh) return;
+      let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      g.applyMatrix4(o.matrixWorld);
+      const c = (o.material.color || new THREE.Color(0xffffff)).clone();
+      const n = g.attributes.position.count, arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      parts.push(g);
+    });
+    vehMergedCache[type] = mergeGeometries(parts);
+  }
+  const m = new THREE.Mesh(vehMergedCache[type], new THREE.MeshLambertMaterial({ vertexColors: true }));
+  m.castShadow = true;
+  return m;
+}
+function findWaterSpot(x0, z0, R, minDepth = 1.2) {
+  for (let k = 0; k < 140; k++) {
+    const a = Math.random() * Math.PI * 2, d = 6 + Math.random() * R, x = x0 + Math.cos(a) * d, z = z0 + Math.sin(a) * d;
+    const wl = waterLevelAt(x, z), g = groundHeight(x, z);
+    if (wl - g > minDepth && Math.hypot(x, z) < CONFIG.ISLAND_RADIUS + 30) return [x, z, wl];
+  }
+  return null;
+}
+function addVehicle(type, x, y, z, yaw) {
+  const mesh = vehMeshMerged(type); scene.add(mesh);
+  vehicles.push({ id: vehicles.length, type, pos: new THREE.Vector3(x, y, z), yaw, rider: null, mesh, spin: 0 });
+}
+function buildVehicles() {
+  const R = mulberry32(seed + 9191);
+  const saveRand = Math.random; Math.random = R;            // positions identiques chez tous les joueurs (même graine)
+  try {
+    // quads : aux abords des lieux-dits, sur la terre ferme
+    for (const t of ['ville', 'ville', 'village', 'ferme', 'usine', 'centrale', 'forge', 'casse', 'camp', 'hameau', 'ovni']) {
+      const p = POIS.find(q => q.type === t); if (!p) continue;
+      for (let k = 0; k < 20; k++) {
+        const a = R() * Math.PI * 2, d = (p.r || 40) * (0.75 + R() * 0.35), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, y = groundHeight(x, z);
+        if (y < 1.5 || waterLevelAt(x, z) > y - 0.2 || pointBlocked(x, y + 0.8, z, 1.6) || vehicles.some(v => v.pos.distanceTo(new THREE.Vector3(x, y, z)) < 25)) continue;
+        addVehicle('quad', x, y, z, R() * 6.28); break;
+      }
+    }
+    // bateaux : sur la rivière, près des pontons, dans le marais et le long de la côte
+    for (const s of [0.22, 0.5, 0.78]) { const c = canyonPoint(s); addVehicle('boat', c.x, riverSurface(canyonQuery(c.x, c.z).bot), c.z, Math.atan2(-c.tx, -c.tz)); }
+    for (const [x, z, r] of [[-330, 250, 110], [110, 380, 100], [SWAMP.x, SWAMP.z, SWAMP.r * 0.7], [0, 0, 60]]) {
+      const cx = x || POIS.find(q => q.type === 'cargo').x, cz = z || POIS.find(q => q.type === 'cargo').z;
+      const w = findWaterSpot(cx, cz, r, x === SWAMP.x ? 0.4 : 1.5); if (w) addVehicle('boat', w[0], w[2], w[1], R() * 6.28);
+    }
+  } finally { Math.random = saveRand; }
+}
+function updateVehicles(dt) {
+  for (const V of vehicles) {
+    if (V.rider) continue;
+    const near = V.pos.distanceToSquared(camera.position) < 170 * 170;
+    V.mesh.visible = near; if (!near) continue;
+    if (V.type === 'boat') { V.pos.y = waterLevelAt(V.pos.x, V.pos.z); V.mesh.position.set(V.pos.x, V.pos.y - 0.35 + Math.sin(gfxTime.value * 1.6 + V.id) * 0.06, V.pos.z); V.mesh.rotation.set(Math.sin(gfxTime.value * 1.1 + V.id) * 0.03, V.yaw, Math.sin(gfxTime.value * 1.3 + V.id) * 0.04); }
+    else { V.mesh.position.copy(V.pos); V.mesh.rotation.set(0, V.yaw, 0); }
+  }
+}
+let vehHumNodes = null;
+function vehHum(on, type) {
+  if (!AU.ctx) return;
+  if (on && !vehHumNodes) {
+    const C = AU.ctx, o = C.createOscillator(), o2 = C.createOscillator(), g = C.createGain(), f = C.createBiquadFilter();
+    o.type = type === 'boat' ? 'sawtooth' : 'square'; o2.type = 'sawtooth'; o.frequency.value = 50; o2.frequency.value = 75; f.type = 'lowpass'; f.frequency.value = 380; g.gain.value = 0;
+    o.connect(f); o2.connect(f); f.connect(g); g.connect(AU.sfx); o.start(); o2.start();
+    vehHumNodes = { o, o2, g, f, type };
+  } else if (!on && vehHumNodes) { const H = vehHumNodes; H.g.gain.setTargetAtTime(0, AU.ctx.currentTime, 0.1); setTimeout(() => { try { H.o.stop(); H.o2.stop(); } catch (e) {} }, 500); vehHumNodes = null; }
+}
+function mountVehicle(e, V, net) {
+  if (V.rider || e.veh || e.board) return;
+  V.rider = e; e.veh = V; e.vehSpeed = 0; e.yaw = V.yaw; e.sliding = false; e.mantle = null; e.buildMode = false; e.aiming = false; e.channel = null;
+  e.pos.set(V.pos.x, V.type === 'boat' ? V.pos.y + 0.15 : V.pos.y + 0.05, V.pos.z); e.vel.set(0, 0, 0);
+  V.mesh.visible = false;
+  if (e === player) {
+    vehHum(true, V.type); sfx('engine', 1);
+    flashCenter(`${VEH[V.type].name} : ${kl('fwd')}/${kl('back')} accélérer et freiner · ${kl('left')}/${kl('right')} tourner · ${kl('sprint')} turbo · ${kl('interact')} descendre`);
+  }
+  if (!net && online()) { const m = { t: 'veh', i: V.id, r: e.id }; if (isClient()) netSend(m); else netBroadcast(m); }
+}
+function dismountVehicle(e, net) {
+  const V = e.veh; if (!V) return;
+  V.rider = null; e.veh = null;
+  V.pos.set(e.pos.x, V.type === 'boat' ? waterLevelAt(e.pos.x, e.pos.z) : Math.max(groundHeight(e.pos.x, e.pos.z), e.pos.y - 0.05), e.pos.z); V.yaw = e.yaw;
+  V.mesh.visible = true;
+  // on descend sur le côté (bateau : vers la berge la plus proche si possible)
+  const sx = Math.cos(e.yaw), sz = -Math.sin(e.yaw);
+  let best = null;
+  for (const s of [1, -1]) for (const d of [1.8, 3, 4.5]) { const x = e.pos.x + sx * s * d, z = e.pos.z + sz * s * d, g = groundHeight(x, z); if (!pointBlocked(x, Math.max(g, waterLevelAt(x, z) - 1) + 0.6, z, 0.4) && (!best || g > best[2])) best = [x, z, g]; }
+  if (best) { e.pos.x = best[0]; e.pos.z = best[1]; e.pos.y = Math.max(best[2], waterLevelAt(best[0], best[1]) - 1.05) + 0.1; }
+  e.vel.set(0, 0, 0); e.crouch = false;
+  if (e === player) vehHum(false);
+  if (!net && online()) { const m = { t: 'veh', i: V.id, r: -1, p: [r2(V.pos.x), r2(V.pos.y), r2(V.pos.z)], y: r2(V.yaw) }; if (isClient()) netSend(m); else netBroadcast(m); }
+}
+function vehFromNet(m, except) {
+  const V = vehicles[m.i]; if (!V) return;
+  if (m.r >= 0) { const e = entities[m.r]; if (e && e !== player) { if (V.rider && V.rider !== e && V.rider === player) dismountVehicle(player, true); V.rider = e; e.netVehType = V.type; V.mesh.visible = false; } }
+  else { if (V.rider && V.rider !== player) V.rider.netVehType = null; if (V.rider !== player) { V.rider = null; if (m.p) V.pos.set(m.p[0], m.p[1], m.p[2]); V.yaw = m.y ?? V.yaw; V.mesh.visible = true; } }
+  if (isHost()) netBroadcast(m, except);
+}
+const vehHits = new Map();
+function updateVehRide(e, dt) {
+  const V = e.veh, D = VEH[V.type], v = e.vel;
+  e.crouch = true; e.h = CONFIG.PLAYER_H; e.aiming = false; e.sprint = false;
+  const thr = (held('fwd') ? 1 : 0) - (held('back') ? 1 : 0), steer = (held('right') ? 1 : 0) - (held('left') ? 1 : 0);
+  const boost = held('sprint') && thr > 0;
+  let s = e.vehSpeed || 0;
+  const top = boost ? D.boost : D.top;
+  if (thr > 0) s += (s < 0 ? D.brake : D.acc) * dt * (s < top ? 1 : -0.5);
+  else if (thr < 0) s -= (s > 0 ? D.brake : D.acc * 0.6) * dt;
+  else s -= Math.sign(s) * Math.min(Math.abs(s), (V.type === 'boat' ? 4 : 6) * dt);
+  s = Math.max(-D.rev, Math.min(top, s));
+  // direction : on tourne d'autant mieux qu'on roule (et à l'envers en marche arrière)
+  const grip = Math.min(1, Math.abs(s) / 6);
+  e.yaw += -steer * D.turn * dt * grip * Math.sign(s || 1);
+  const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
+  const water = waterLevelAt(e.pos.x, e.pos.z), g0 = groundHeight(e.pos.x, e.pos.z);
+  if (V.type === 'boat') {
+    // le bateau ne quitte pas l'eau : la berge l'arrête
+    const nx = e.pos.x + fx * Math.sign(s) * 2.2, nz = e.pos.z + fz * Math.sign(s) * 2.2;
+    if (Math.abs(s) > 0.3 && groundHeight(nx, nz) > waterLevelAt(nx, nz) - 0.35) { if (Math.abs(s) > 8 && e === player) { FX.shake = Math.max(FX.shake, 0.25); sfx('impWood', 1); } s = -s * 0.2; }
+    v.x = fx * s; v.z = fz * s; v.y = 0;
+    const q = water > CONFIG.WATER + 0.01 ? canyonQuery(e.pos.x, e.pos.z) : null;     // courant de la rivière
+    if (q) { const a = canyon.pts[q.i], b = canyon.pts[q.i + 1], L = Math.hypot(b.x - a.x, b.z - a.z); v.x += (b.x - a.x) / L * 1.8; v.z += (b.z - a.z) / L * 1.8; }
+    stepPhysics(e, dt);
+    e.pos.y = waterLevelAt(e.pos.x, e.pos.z) + 0.15; e.vel.y = 0; e.swimming = false; e.onGround = true;
+  } else {
+    // dans l'eau profonde, le quad s'enlise
+    const deep = water - g0;
+    if (deep > 0.5) s *= Math.exp(-(deep > 1.1 ? 4 : 1.5) * dt);
+    v.x = fx * s; v.z = fz * s;
+    v.y = Math.max(-55, v.y + CONFIG.GRAVITY * dt);
+    if (held('jump') && e.onGround && Math.abs(s) > 4) { v.y = 6.5; e.onGround = false; }
+    const hs0 = Math.hypot(v.x, v.z);
+    stepPhysics(e, dt);
+    const hs = Math.hypot(v.x, v.z);
+    if (hs0 > 3 && hs < hs0 * 0.6) { if (hs0 > 12 && e === player) { FX.shake = Math.max(FX.shake, 0.3); sfx('impMetal', 1); } s = Math.sign(s) * hs; }
+    if (e.swimming) { dismountVehicle(e); if (e === player) flashCenter('Le quad a coulé !'); return; }
+  }
+  e.airTop = undefined;
+  e.vehSpeed = s; e.moving = Math.abs(s) > 0.5;
+  // percuter un adversaire
+  if (Math.abs(s) > 10) for (const t of entities) {
+    if (t === e || !t.alive || t.mode !== 'ground' || sameTeam(t, e)) continue;
+    const dx = t.pos.x - e.pos.x, dz = t.pos.z - e.pos.z;
+    if (dx * dx + dz * dz > 2.6 || Math.abs(t.pos.y - e.pos.y) > 1.6) continue;
+    const k = e.id * 1000 + t.id; if (gameTime < (vehHits.get(k) || 0)) continue; vehHits.set(k, gameTime + 1);
+    applyDamage(t, 12 + Math.abs(s) * 1.4, e, VEH[V.type].name, false);
+    t.vel.x += fx * Math.abs(s) * 0.8; t.vel.z += fz * Math.abs(s) * 0.8; t.vel.y = 6; t.onGround = false;
+    if (e === player) { FX.shake = Math.max(FX.shake, 0.35); sfx('impBot', 1); }
+  }
+  V.spin = (V.spin || 0) + s * dt / 0.36;
+  if (e === player && vehHumNodes) { const t = AU.ctx.currentTime, a = Math.abs(s); vehHumNodes.o.frequency.setTargetAtTime(45 + a * 3.5, t, 0.08); vehHumNodes.o2.frequency.setTargetAtTime(70 + a * 5, t, 0.08); vehHumNodes.g.gain.setTargetAtTime(0.05 + a / 300 + (boost ? 0.04 : 0), t, 0.1); vehHumNodes.f.frequency.setTargetAtTime(300 + a * 30, t, 0.1); }
+  if (V.type === 'boat' && fxNear(e.pos, 60) && Math.abs(s) > 4 && Math.random() < dt * 30) {
+    FX.glow.spawn(e.pos.x - fx * 1.5 + (Math.random() - 0.5), e.pos.y + 0.05, e.pos.z - fz * 1.5 + (Math.random() - 0.5), -fx * 2 + (Math.random() - 0.5) * 2, 1.5, -fz * 2, 0.5, 0.95, 0.95, 1.0, 1.4, 0.6, 1, 0, 0);
+  }
+}
+// pose du pilote et véhicule sous lui (le sien ou celui d'un pote en ligne)
+function vehPose(e, M) {
+  const type = e.veh ? e.veh.type : e !== player ? e.netVehType || null : null;
+  M.veh = M.veh || {};
+  if (type && !M.veh[type]) { M.veh[type] = vehMesh(type); M.root.add(M.veh[type]); }
+  for (const k in M.veh) M.veh[k].visible = k === type;
+  if (!type) { if (e.wasDriving) { e.wasDriving = false; M.gunType = null; } return false; }
+  e.wasDriving = true; M.gun.visible = false;
+  const mv = M.veh[type], sp = e.veh ? e.vehSpeed || 0 : Math.hypot(e.vel.x, e.vel.z);
+  mv.position.y = type === 'boat' ? -0.5 : -0.02;
+  mv.rotation.set(type === 'boat' ? Math.min(0.12, Math.abs(sp) / 160) : 0, 0, type === 'boat' ? Math.sin(gfxTime.value * 1.4) * 0.03 : 0);
+  if (e.veh) for (const w of mv.userData.wheels) if (type === 'quad') w.rotation.x = -e.veh.spin;
+  M.inner.position.y = type === 'quad' ? 0.35 : 0.05; M.inner.rotation.x = 0.15;
+  M.legL.rotation.set(-1.3, 0, 0.2); M.legR.rotation.set(-1.3, 0, -0.2);
+  M.armL.rotation.set(1.35, 0, 0.18); M.armR.rotation.set(1.35, 0, -0.18);
+  M.head.rotation.x = 0;
+  return true;
 }
 // =====================================================================
 // OBJETS TACTIQUES : grappin, grenade à impulsion, mur instantané, rampe de lancement, détecteur
@@ -9656,8 +10093,10 @@ function autoPickupAmmo(e) {
 function findInteractable() {
   const e = player;
   if (e.ko) return null;
+  if (e.veh) return { vehOff: true };
   for (const a of allies()) if (a.alive && a.ko && Math.hypot(a.pos.x - e.pos.x, (a.pos.y - e.pos.y) * 0.5, a.pos.z - e.pos.z) < 2.6) return { revive: a };
   { const bi = nearBankPanel(e); if (bi >= 0 && !BANK.open) return { bank: bi }; }
+  if (!CARGO_SECRET.open && CARGO_SECRET.lever && Math.hypot(CARGO_SECRET.lever.x - e.pos.x, (CARGO_SECRET.lever.y - e.pos.y) * 0.5, CARGO_SECRET.lever.z - e.pos.z) < 1.9) return { lever: true };
   if (UFOEV.ph === 'awake') { const h = ufoHack(); if (Math.hypot(h.x - e.pos.x, (h.y - e.pos.y) * 0.5, h.z - e.pos.z) < 3.2) return { ufo: h }; }
   const card = carriedCard(e);
   if (card) for (const tm of terminals) if (Math.hypot(tm.pos.x - e.pos.x, (tm.pos.y - e.pos.y) * 0.5, tm.pos.z - e.pos.z) < 2.4) return { reboot: tm, card };
@@ -9680,6 +10119,7 @@ function findInteractable() {
   const hp = _tmp.set(e.pos.x, e.pos.y + 2.0, e.pos.z);
   for (const z of zips) if (zipClosest(z, hp).d < 2.4) return { zip: z };
   if (e.board) return { dismount: true };
+  for (const V of vehicles) if (!V.rider && Math.hypot(V.pos.x - e.pos.x, (V.pos.y - e.pos.y) * 0.4, V.pos.z - e.pos.z) < (V.type === 'boat' ? 3.4 : 2.6)) return { veh: V };
   for (const B of boards) if (!B.rider && Math.hypot(B.pos.x - e.pos.x, (B.pos.y - e.pos.y) * 0.5, B.pos.z - e.pos.z) < 2.4) return { board: B };
   return null;
 }
@@ -9724,7 +10164,7 @@ function updateCamera(dt) {
     const w = currentWeapon(focus);
     scoped = aim && w && WEAPONS[w.type].scope;
     shoulder = spectating ? 0 : (aim ? 0.7 : 0.85);
-    dist = spectating ? 5 : (scoped ? 0.1 : aim ? 2.2 : focus.board ? 5.6 : 4.4);
+    dist = spectating ? 5 : (scoped ? 0.1 : aim ? 2.2 : focus.veh || focus.netVehType ? 7.2 : focus.board ? 5.6 : 4.4);
     // épaule : on réduit le décalage s'il y a un mur juste à côté
     for (const k of [1, 0.5, 0]) {
       _piv.set(_head.x + Math.cos(camYaw) * shoulder * k, _head.y + 0.1, _head.z - Math.sin(camYaw) * shoulder * k);
@@ -9952,7 +10392,7 @@ const actionsFor = code => KEY_ACTIONS.filter(a => keymap[a.id].includes(code)).
 function controlsHTML() {
   const k = id => `<kbd>${kl(id)}</kbd>`;
   return `${k('fwd')}${k('left')}${k('back')}${k('right')} se déplacer · <kbd>Souris</kbd> regarder · ${k('jump')} sauter · ${k('sprint')} sprint · ${k('crouch')} accroupi<br>
-  ${k('fire')} tirer / se soigner · ${k('aim')} viser${settings.aimToggle ? ' (appui = basculer)' : ''} · ${k('reload')} recharger · ${k('interact')} ramasser / ouvrir · ${k('inventory')} inventaire<br>
+  ${k('fire')} tirer / se soigner · ${k('aim')} viser${settings.aimToggle ? ' (appui = basculer)' : ''} · ${k('reload')} recharger · ${k('interact')} ramasser / ouvrir / conduire · ${k('inventory')} inventaire · ${k('ping')} marquer pour l'équipe · ${k('fullscreen')} plein écran<br>
   ${k('slot1')}…${k('slot5')} ou <kbd>Molette</kbd> changer d'objet · ${k('wrench')} clé à molette (récolte bois, pierre, métal)<br>
   ${k('build')} construire · ${k('pWall')} mur · ${k('pFloor')} sol · ${k('pRamp')} rampe · ${k('pRoof')} toit · ${k('mat')} ou ${k('aim')} changer de matériau<br>
   ${k('map')} carte · ${k('help')} aide · <kbd>Échap</kbd> pause`;
@@ -10087,10 +10527,13 @@ function updateHUD() {
   else if (t) {
     $('prompt').classList.remove('hidden');
     if (t.revive) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Réanimer <span style="color:#5ff3ff">${t.revive.name.replace(/</g, '&lt;')}</span> (4 s, reste à côté)`;
+    else if (t.lever) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Tirer le levier rouillé`;
     else if (t.bank !== undefined) $('prompt').innerHTML = BANK.hacked[t.bank] ? 'Panneau piraté ✔' : `<kbd>${kl('interact')}</kbd> Pirater le panneau d'alarme de la banque (4 s) · ${BANK.hacked.filter(Boolean).length}/3`;
     else if (t.ufo) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Pirater la soucoupe (10 s, sans te faire toucher)`;
     else if (t.reboot) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Faire réapparaître <span style="color:#5ff3ff">${t.card.owner.name.replace(/</g, '&lt;')}</span> (4 s)`;
     else if (t.zip) $('prompt').innerHTML = '<kbd>E</kbd> Prendre la tyrolienne';
+    else if (t.vehOff) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Descendre · ${Math.round(Math.abs(player.vehSpeed || 0) * 3.6)} km/h`;
+    else if (t.veh) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Prendre le <span style="color:#ffd23f">${VEH[t.veh.type].name.toLowerCase()}</span>`;
     else if (t.board) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Monter sur le <span style="color:#5ff3ff">hoverboard</span>`;
     else if (t.dismount) $('prompt').innerHTML = `<kbd>${kl('interact')}</kbd> Descendre · <kbd>${kl('sprint')}</kbd> turbo ${Math.round(player.board.boost * 100)} %`;
     else if (t.terminal) $('prompt').innerHTML = `<kbd>E</kbd> Pirater le terminal (révèle les robots proches)${gameTime < t.terminal.readyAt ? ' · recharge' : ''}`;
@@ -10834,7 +11277,7 @@ function netBroadcast(o, except) { for (const [id, c] of NET.conns) if (id !== e
 // ---------- état compact d'une entité : [id, x, y, z, yaw, vx, vy, vz, mode, flags, arme, visée, vivant]
 function entFlags(e) {
   return (e.crouch ? 1 : 0) | (e.aiming ? 2 : 0) | (e.sprint ? 4 : 0) | (e.buildMode ? 8 : 0) | (e.healT > 0 ? 16 : 0) | (e.reloadT > 0 ? 32 : 0)
-    | (e.swimming ? 64 : 0) | (e.onGround ? 128 : 0) | (e.swingT > 0 ? 256 : 0) | (e.moving ? 512 : 0) | (e.ko ? 1024 : 0) | (e.board || e.netBoard ? 2048 : 0) | (e.sliding ? 4096 : 0) | (e.mantle ? 8192 : 0);
+    | (e.swimming ? 64 : 0) | (e.onGround ? 128 : 0) | (e.swingT > 0 ? 256 : 0) | (e.moving ? 512 : 0) | (e.ko ? 1024 : 0) | (e.board || e.netBoard ? 2048 : 0) | (e.sliding ? 4096 : 0) | (e.mantle ? 8192 : 0) | (e.veh ? (e.veh.type === 'quad' ? 16384 : 32768) : e.netVehType && e !== player ? (e.netVehType === 'quad' ? 16384 : 32768) : 0);
 }
 function wcodeOf(e) {
   if (e.buildMode) return -2;
@@ -10853,7 +11296,7 @@ function applyEnt(e, a, synthWeapon) {
   if (mode !== e.mode) { if (e.mode === 'ship' && mode !== 'ship') e.model.root.visible = true; if (mode === 'ground' && !e.landedAt) e.landedAt = gameTime; e.mode = mode; }
   const f = a[9];
   e.crouch = !!(f & 1); e.aiming = !!(f & 2); e.sprint = !!(f & 4); e.buildMode = !!(f & 8);
-  e.healT = f & 16 ? 0.5 : 0; e.reloadT = f & 32 ? 0.5 : 0; e.swimming = !!(f & 64); e.onGround = !!(f & 128); e.moving = !!(f & 512); e.ko = !!(f & 1024); e.netBoard = !!(f & 2048); e.sliding = !!(f & 4096); e.netMantle = !!(f & 8192);
+  e.healT = f & 16 ? 0.5 : 0; e.reloadT = f & 32 ? 0.5 : 0; e.swimming = !!(f & 64); e.onGround = !!(f & 128); e.moving = !!(f & 512); e.ko = !!(f & 1024); e.netBoard = !!(f & 2048); e.sliding = !!(f & 4096); e.netMantle = !!(f & 8192); e.netVehType = f & 16384 ? 'quad' : f & 32768 ? 'boat' : null;
   if ((f & 256) && e.swingT <= 0) e.swingT = SWING_T;
   e.h = e.crouch ? CONFIG.CROUCH_H : CONFIG.PLAYER_H;
   e.aimPitch = a[11];
@@ -10982,6 +11425,8 @@ function hostOnData(rec, m) {
   const e = rec.eid >= 0 ? entities[rec.eid] : null;
   switch (m.t) {
     case 'ping': if (e && m.by === e.id) pingFromNet(m, rec.conn.id); return;
+    case 'veh': if (e && (m.r < 0 || m.r === e.id)) vehFromNet(m, rec.conn.id); return;
+    case 'lever': if (e && e.alive && CARGO_SECRET.lever && e.pos.distanceTo(CARGO_SECRET.lever) < 4) openCargoSecret(e); return;
     case 'bankHack': if (e && e.alive && BANK.panels[m.i] && e.pos.distanceTo(BANK.panels[m.i].pos) < 4) bankHack(e, m.i); return;
     case 'ufohack': if (e && e.alive && UFOEV.ph === 'awake' && e.pos.distanceTo(ufoHack()) < 4) ufoDone(e); return;
     case 'dhit': { const d = UFOEV.drones[m.i]; if (d && e) damageDrone(d, Math.min(400, m.d), e); return; }
@@ -11118,6 +11563,8 @@ function clientOnData(m) {
     case 'ping': pingFromNet(m); return;
     case 'bank': bankFromNet(m); return;
     case 'weather': setWeather(m.k, true); return;
+    case 'lever': openCargoSecret(null); return;
+    case 'veh': vehFromNet(m); return;
     case 'ufo': if (m.ph === 'awake' && UFOEV.ph === 'idle') ufoWake(); else if (m.ph === 'done' && UFOEV.ph !== 'done') ufoDone(m.by >= 0 ? entities[m.by] : null); return;
     case 'drones': dronesFromNet(m); return;
     case 'sdrop': if (!supplyDrops.some(d => d.id === m.id)) spawnSupplyDrop(m.id, m.x, m.z, m.y, m.t0); return;
@@ -11683,6 +12130,9 @@ const TIPS = [
   { id: 'mantle', when: p => p.mode === 'ground' && gameTime - (p.landedAt || 0) > 50, txt: () => `Saute face à un rebord (caisse, muret, toit bas) : ton robot <b>s'y hisse</b> tout seul.` },
   { id: 'board', when: p => p.mode === 'ground' && boards.some(B => !B.rider && B.pos.distanceTo(p.pos) < 25), txt: () => `Un <b>hoverboard</b> est tout près ! Monte dessus avec ${KB('interact')}, ${KB('sprint')} pour le turbo.` },
   { id: 'heal', when: p => p.mode === 'ground' && p.hp < 60 && p.inv.some(x => x && x.kind === 'heal'), txt: () => `Tu es blessé : sélectionne un soin et ${KB('fire')} pour l'utiliser, à l'abri de préférence.` },
+  { id: 'veh', when: p => p.mode === 'ground' && !p.veh && vehicles.some(V => !V.rider && V.pos.distanceTo(p.pos) < 30), txt: () => `Un <b>véhicule</b> est tout près (quad ou bateau) : ${KB('interact')} pour le prendre. ${KB('fwd')}/${KB('back')} accélérer, ${KB('left')}/${KB('right')} tourner.` },
+  { id: 'ping', when: p => p.mode === 'ground' && allies().length > 0 && gameTime - (p.landedAt || 0) > 15, txt: () => `${KB('ping')} pose un <b>marqueur</b> pour ton équipe (ennemi, objet ou endroit) : tes robots alliés y vont.` },
+  { id: 'card', when: p => p.mode === 'ground' && cards.some(c => sameTeam(c.owner, p)), txt: () => `Un coéquipier est tombé : ramasse sa <b>carte</b> et apporte-la à un terminal ⟳ pour le faire revenir.` },
   { id: 'wrench', when: p => p.mode === 'ground' && gameTime - (p.landedAt || 0) > 70 && (p.bois + p.pierre + p.metal) < 10, txt: () => `${KB('wrench')} sort la clé à molette : tape les arbres (bois), les rochers (pierre) et les épaves (métal).` },
 ];
 const tipState = { t: 6, cur: null, showT: 0 };
@@ -11928,6 +12378,7 @@ function updateEvents(dt) {
   updateUfoEvent(dt);
   updateBank(dt);
   updateWeather(dt);
+  updateSecrets(dt);
 }
 // Boucle principale
 const clock = new THREE.Clock();
@@ -11949,6 +12400,7 @@ function loop() {
     if (isHost()) netHostTick(dt); else if (isClient()) netClientTick(dt);
     if (spectating && (!spectateTarget || !spectateTarget.alive) && !gameOver) pickSpectate(null);
     updateBoards(dt);
+    updateVehicles(dt);
     updateToolsFX(dt);
     if (!updateDeathCam(dt)) updateCamera(dt);
     updateRevealMarks();
@@ -11961,7 +12413,7 @@ function loop() {
       if (!e.alive || e.mode === 'ship') { if (e.model.lod) e.model.lod.visible = false; continue; }
       const d2 = e.pos.distanceToSquared(camera.position);
       const vis = d2 < 230 * 230;
-      const far = e !== player && e !== spectateTarget && d2 > (e.mode === 'ground' ? lodD2 : Math.min(lodD2, 55 * 55)) && !e.ko && !e.board && !e.netBoard;
+      const far = e !== player && e !== spectateTarget && d2 > (e.mode === 'ground' ? lodD2 : Math.min(lodD2, 55 * 55)) && !e.ko && !e.board && !e.netBoard && !e.veh && !e.netVehType;
       if (e !== player) e.model.root.visible = vis && !far;
       if (e !== player) { const L = far && vis ? robotLod(e) : e.model.lod; if (L) { L.visible = far && vis; if (L.visible) { L.position.copy(e.pos); L.rotation.set(e.mode === 'fall' ? -1.2 : 0, e.yaw, 0, 'YXZ'); L.scale.y = e.crouch ? 0.75 : 1; } } }
       if ((vis && !far) || e === player) updateModel(e, dt);
@@ -11992,6 +12444,7 @@ function loop() {
   }
   gfxTime.value += dt;
   updateDayNight();
+  updateSwamp(dt);
   if (state === 'play') { updateGrass(); autoQualityTick(dt); dynResTick(dt); }
   updateFX(dt);
   updateLods(dt);
@@ -12015,6 +12468,7 @@ function generateWorld(s) {
   finalizeStatic();
   buildChests();
   buildBoards();
+  buildVehicles();
   buildSky();
   buildTrain();
   placeTrainCars();
@@ -12022,7 +12476,7 @@ function generateWorld(s) {
   grassConfigure();
   $('seedInfo').textContent = `Graine de l'île : ${seed}`;
 }
-window.__game = { WEATHER, setWeather, LTM, CONFIG, startSoloLtm(id) { startSolo({ size: 1, ltm: id }); }, BANK, bankHack, UFOEV, ufoWake, ufoHack, damageDrone, supplyDrops, pickDropSpot, spawnSupplyDrop, pings, cards, doPing, carriedCard, doReboot, nearestTerminal, MATCH, sameTeam, teamsAlive, landingY, spawnDrop, get duoWait() { return duoWait; }, LODS, get paused() { return paused; }, tipState, TIPS, boards, makeTool, useTool, reveal, impulses, navFind, NAVG, navFloorAt, navCell, navLink, queryColliders, fastForward(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); } }, jump() { jumpFromShip(player); }, cam(y, p) { camYaw = y; camPitch = p; }, findInteractable, toggleInventory, doAction, openKeysModal, get keymap() { return keymap; }, get invOpen() { return invOpen; }, NET, ARENA, get loadout() { return loadout; }, endArena, openLoadout, netCreateRoom, netJoinRoom, startOnlineHost, interact, applyDamage, fireWeapon, placeStructure, buildSpec, netTick(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); if (isHost()) netHostTick(0.05); else if (isClient()) netClientTick(0.05); } }, pickupById, structures, get seed() { return seed; }, profile, mstats, finishMatch, showTab, addXP, syncPass, PASS_REWARDS, setTime(t) { gameTime = t; }, bores, LANDMARKS, POIS, train, zips, fans, canyonPoint, groundAt, terminals, repairs, power, build() { const out = []; for (const [t, y, pi] of [['wall', 0, 0], ['wall', Math.PI / 2, 0], ['wall', Math.PI, 0], ['ramp', -Math.PI / 2, 0], ['floor', 0, 0.8]]) out.push(t + ':' + placeStructure(buildSpec(player, t, y, pi), player)); return out.join(' ') + ' bois=' + player.bois; }, kill() { applyDamage(player, 999, entities.find(e => e.ai && e.alive), 'test', false); }, core, keys, place(t, y, pi) { return placeStructure(buildSpec(player, t, y, pi), player); }, toCore(e) { core.pos.copy(e.pos).y += 1; }, spawnPickup, makeWeapon, addContainer, entities, storm, ship, pickups, chests, get player() { return player; }, get time() { return gameTime; } };
+window.__game = { vehicles, mountVehicle, dismountVehicle, zoneAt, SECRETS, CARGO_SECRET, openCargoSecret, SWAMP, swampW, WEATHER, setWeather, LTM, CONFIG, startSoloLtm(id) { startSolo({ size: 1, ltm: id }); }, BANK, bankHack, UFOEV, ufoWake, ufoHack, damageDrone, supplyDrops, pickDropSpot, spawnSupplyDrop, pings, cards, doPing, carriedCard, doReboot, nearestTerminal, MATCH, sameTeam, teamsAlive, landingY, spawnDrop, get duoWait() { return duoWait; }, LODS, get paused() { return paused; }, tipState, TIPS, boards, makeTool, useTool, reveal, impulses, navFind, NAVG, navFloorAt, navCell, navLink, queryColliders, fastForward(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); } }, jump() { jumpFromShip(player); }, cam(y, p) { camYaw = y; camPitch = p; }, findInteractable, toggleInventory, doAction, openKeysModal, get keymap() { return keymap; }, get invOpen() { return invOpen; }, NET, ARENA, get loadout() { return loadout; }, endArena, openLoadout, netCreateRoom, netJoinRoom, startOnlineHost, interact, applyDamage, fireWeapon, placeStructure, buildSpec, netTick(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); if (isHost()) netHostTick(0.05); else if (isClient()) netClientTick(0.05); } }, pickupById, structures, get seed() { return seed; }, profile, mstats, finishMatch, showTab, addXP, syncPass, PASS_REWARDS, setTime(t) { gameTime = t; }, bores, LANDMARKS, POIS, train, zips, fans, canyonPoint, groundAt, terminals, repairs, power, build() { const out = []; for (const [t, y, pi] of [['wall', 0, 0], ['wall', Math.PI / 2, 0], ['wall', Math.PI, 0], ['ramp', -Math.PI / 2, 0], ['floor', 0, 0.8]]) out.push(t + ':' + placeStructure(buildSpec(player, t, y, pi), player)); return out.join(' ') + ' bois=' + player.bois; }, kill() { applyDamage(player, 999, entities.find(e => e.ai && e.alive), 'test', false); }, core, keys, place(t, y, pi) { return placeStructure(buildSpec(player, t, y, pi), player); }, toCore(e) { core.pos.copy(e.pos).y += 1; }, spawnPickup, makeWeapon, addContainer, entities, storm, ship, pickups, chests, get player() { return player; }, get time() { return gameTime; } };
 loop();
 setTimeout(() => {
   const urlSeed = new URLSearchParams(location.search).get('seed');
