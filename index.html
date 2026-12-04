@@ -5694,6 +5694,8 @@ function itemName(it) {
 const weaponValue = it => WEAPONS[it.type].score * RARITY[it.rarity].mul;
 
 // outils de récolte : une forme par cosmétique (manche le long de z, poignée à l'origine, tête vers -z)
+// la clé se tient comme un marteau : manche dans le poing, perpendiculaire au bras (et non dans son prolongement)
+function holdWrench(m) { m.rotation.set(Math.PI / 2, 0, 0); m.position.set(0, 0.05, 0.02); return m; }
 function buildWrenchMesh(toolId) {
   const type = (COS[toolId] && COS[toolId].data.type) || 'classic';
   const g = new THREE.Group();
@@ -6194,7 +6196,7 @@ function updateModel(e, dt) {
     M.gunType = wantKey;
     if (wantKey === 'wrench') {
       if (M.gunModel) { M.gun.remove(M.gunModel); }
-      M.gunModel = buildWrenchMesh(e.look && e.look.tool); M.gun.add(M.gunModel); M.gun.visible = true;
+      M.gunModel = holdWrench(buildWrenchMesh(e.look && e.look.tool)); M.gun.add(M.gunModel); M.gun.visible = true;
     } else {
     M.gun.visible = !!w;
     if (M.gunModel) { M.gun.remove(M.gunModel); M.gunModel = null; }
@@ -9278,7 +9280,7 @@ function updatePreview(dt) {
   prev.robot.glider.visible = showGlider;
   prev.surf = showGlider && prev.robot.glider.userData.surf;
   const showTool = (tryOn && tryOn.slot === 'tool') || (lobbyTab === 'locker' && lockerSlot === 'tool');
-  if (showTool && !prev.robot.toolOn) { prev.robot.toolModel = buildWrenchMesh(look.tool); prev.robot.gun.add(prev.robot.toolModel); prev.robot.toolOn = true; }
+  if (showTool && !prev.robot.toolOn) { prev.robot.toolModel = holdWrench(buildWrenchMesh(look.tool)); prev.robot.gun.add(prev.robot.toolModel); prev.robot.toolOn = true; }
   prev.robot.gun.visible = showTool;
   if (prev.spin) prev.yaw += dt * 0.6;
   prev.robot.root.rotation.y = prev.yaw + Math.PI;
