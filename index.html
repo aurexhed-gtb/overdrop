@@ -5871,10 +5871,12 @@ function rollRarity(r, table) { const w = table;  let x = r() * 100; for (let i 
 const makeWeapon = (type, rarity) => ({ kind: 'weapon', type, rarity, mag: WEAPONS[type].mag });
 const makeHeal = type => ({ kind: 'heal', type, count: HEALS[type].give });
 const makeAmmo = (type, count) => ({ kind: 'ammo', type, count: count ?? AMMO_DROP[type] });
+const makeMat = (type, count = 50) => ({ kind: 'mat', type, count });
 function itemName(it) {
   if (it.kind === 'weapon') return `${WEAPONS[it.type].name} ${RARITY[it.rarity].name}`;
   if (it.kind === 'heal') return `${HEALS[it.type].name} ×${it.count}`;
   if (it.kind === 'tool') return `${TOOLS[it.type].name} ×${it.count}`;
+  if (it.kind === 'mat') return `${MATS[it.type].name} ×${it.count}`;
   return `${AMMO[it.type]} ×${it.count}`;
 }
 const weaponValue = it => WEAPONS[it.type].score * RARITY[it.rarity].mul;
@@ -6368,6 +6370,7 @@ function entitySpeed(e) {
 const currentWeapon = e => { const it = e.inv[e.sel]; return it && it.kind === 'weapon' ? it : null; };
 function giveItem(e, item) {
   if (item.kind === 'ammo') { e.ammo[item.type] += item.count; return true; }
+  if (item.kind === 'mat') { if (e[item.type] >= MATS_MAX) return false; e[item.type] = Math.min(MATS_MAX, e[item.type] + item.count); return true; }
   if (item.kind === 'heal' || item.kind === 'tool') {
     const s = e.inv.find(it => it && it.kind === item.kind && it.type === item.type);
     if (s) {
@@ -8042,6 +8045,9 @@ function spawnContainerLoot(c) {
   const r = lootRng, { x, y, z } = c.pos, nav = c.nav;
   let i = 0;
   const put = it => { const [px, pz] = off(x, z, i++); spawnPickup(it, px, y, pz, nav); };
+  // matériaux de construction : plus besoin de tout récolter à la clé à molette
+  const mats = c.kind === 'drop' ? 2 : c.kind === 'chest' ? (c.rich ? 2 : 1) : c.kind === 'crate' && r() < 0.6 ? 1 : 0;
+  for (let k = 0; k < mats; k++) put(makeMat(MAT_KEYS[Math.floor(r() * 3)], c.kind === 'drop' ? 80 : c.kind === 'crate' ? 30 : 50));
   if (c.kind === 'drop') {                // largage : arme légendaire, munitions, gros soins, un gadget
     const [type] = ltmWeapon(weighted([['ar', 30], ['shotgun', 25], ['sniper', 18], ['smg', 15], ['rocket', 12]], r), 4);
     put(makeWeapon(type, 4));
@@ -8103,6 +8109,15 @@ function spawnPickup(item, x, y, z, nav = null) {
     core = buildToolMesh(item.type); core.scale.setScalar(1.9);
     const beam = new THREE.Mesh(beamGeo, beamMats[item.rarity]); beam.position.y = 1.2; g.add(beam);
     const ring = new THREE.Mesh(ringGeo, ringMats[item.rarity]); ring.position.y = 0.03; g.add(ring);
+  }
+  else if (item.kind === 'mat') {        // matériaux : planches, pierres ou plaques de métal
+    core = new THREE.Group();
+    const M = MATS[item.type], mat = lambert(M.plate), dark = lambert(M.frame);
+    for (let k = 0; k < 3; k++) {
+      const b = new THREE.Mesh(item.type === 'pierre' ? boxGeo(0.26, 0.2, 0.24) : boxGeo(item.type === 'bois' ? 0.62 : 0.5, 0.07, item.type === 'bois' ? 0.16 : 0.34), k === 1 ? dark : mat);
+      if (item.type === 'pierre') b.position.set((k - 1) * 0.2, 0.1 + (k === 1 ? 0.16 : 0), 0); else { b.position.set(0, k * 0.075, (k - 1) * (item.type === 'bois' ? 0.17 : 0.02)); b.rotation.y = k * 0.25; }
+      core.add(b);
+    }
   }
   else {                                  // munitions : petite boîte + cartouches
     core = new THREE.Group();
@@ -8704,6 +8719,7 @@ function botNeedsAmmo(b) {
 function botWants(b, it) {
   if (it.kind === 'tool') return false;
   if (it.kind === 'ammo') return b.inv.some(x => x && x.kind === 'weapon' && WEAPONS[x.type].ammo === it.type) && b.ammo[it.type] < 200;
+  if (it.kind === 'mat') return b[it.type] < MATS_MAX;
   if (it.kind === 'heal') {
     const s = b.inv.find(x => x && x.kind === 'heal' && x.type === it.type);
     return s ? s.count < HEALS[it.type].stack : b.inv.some(x => !x);
@@ -9422,6 +9438,7 @@ function interact() {
   const p = t.pickup, it = p.item;
   if (isClient()) { if (!p.pending) { p.pending = true; netSend({ t: 'take', n: p.nid, p: [r2(e.pos.x), r2(e.pos.y), r2(e.pos.z)] }); } return; }
   if (giveItem(e, it)) { removePickup(p); playSound('pickup'); return; }
+  if (it.kind === 'mat') { flashCenter(`${MATS[it.type].name} déjà au maximum (${MATS_MAX})`); return; }
   if ((it.kind === 'heal' || it.kind === 'tool') && it.count > 0 && e.inv.some(x => x && x.type === it.type)) { flashCenter('Pile pleine'); return; }
   // inventaire plein : échange avec l'objet en main
   const slot = e.sel >= 0 ? e.sel : 0;
@@ -10082,12 +10099,14 @@ document.getElementById('invSlots').addEventListener('drop', e => {
 function autoPickupAmmo(e) {
   if (!e.alive || e.mode !== 'ground' || gameTime < (e.ammoPickT || 0)) return;
   for (const p of pickups) {
-    if (!p.alive || p.pending || p.item.kind !== 'ammo') continue;
+    if (!p.alive || p.pending || (p.item.kind !== 'ammo' && p.item.kind !== 'mat')) continue;
     const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, dy = p.pos.y - e.pos.y;
     if (dx * dx + dz * dz > 2.6 || Math.abs(dy) > 1.6) continue;
+    if (p.item.kind === 'mat' && e[p.item.type] >= MATS_MAX) continue;
     if (isClient()) { p.pending = true; netSend({ t: 'take', n: p.nid, p: [r2(e.pos.x), r2(e.pos.y), r2(e.pos.z)] }); }
     else { giveItem(e, p.item); removePickup(p); playSound('pickup', 0.6); }
-    showFloatText(_v.copy(e.pos).setY(e.pos.y + 1.6), `+${p.item.count} ${AMMO[p.item.type].toLowerCase()}`, '#ffd23f');
+    if (p.item.kind === 'mat') showFloatText(_v.copy(e.pos).setY(e.pos.y + 1.6), `+${p.item.count} ${MATS[p.item.type].name.toLowerCase()}`, MATS[p.item.type].icon);
+    else showFloatText(_v.copy(e.pos).setY(e.pos.y + 1.6), `+${p.item.count} ${AMMO[p.item.type].toLowerCase()}`, '#ffd23f');
   }
 }
 function findInteractable() {
@@ -11653,6 +11672,7 @@ function takeItemLocal(it) {
   if (!e || !e.alive) { netSend({ t: 'drop', it: packItem(it), p: [e.pos.x, e.pos.y, e.pos.z] }); return; }
   playSound('pickup');
   if (giveItem(e, it)) return;
+  if (it.kind === 'mat') { netSend({ t: 'drop', it: packItem(it), p: [e.pos.x, e.pos.y, e.pos.z] }); return; }
   if ((it.kind === 'heal' || it.kind === 'tool') && it.count > 0 && e.inv.some(x => x && x.type === it.type)) { netSend({ t: 'drop', it: packItem(it), p: [e.pos.x, e.pos.y, e.pos.z] }); flashCenter('Pile pleine'); return; }
   const slot = e.sel >= 0 ? e.sel : 0, old = e.inv[slot];
   e.inv[slot] = it; if (e.sel < 0) e.sel = slot;
