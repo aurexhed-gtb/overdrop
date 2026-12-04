@@ -27,6 +27,9 @@
   .swatch { width: 32px; height: 32px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; transition: transform .1s; }
   .swatch.sel { border-color: #fff; transform: scale(1.12); }
   .seg { display: flex; gap: 6px; margin-bottom: 8px; }
+  .fsBtn { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #fff; border-radius: 8px; width: 36px; height: 32px; font-size: 18px; cursor: pointer; }
+  .fsBtn:hover { background: rgba(95,243,255,0.2); }
+  #squadSeg small { opacity: .7; font-size: 11px; font-weight: 500; }
   .seg button { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: #fff; font-weight: 700; cursor: pointer; }
   .seg button.sel { background: #ffb238; color: #1a1000; border-color: #ffb238; }
   .btn { display: block; width: 100%; margin-top: 10px; padding: 13px; border: none; border-radius: 12px; font-size: 18px; font-weight: 800; letter-spacing: 1px; cursor: pointer; color: #1a1000; background: linear-gradient(180deg,#ffd84a,#ffa42e); box-shadow: 0 4px 0 #b86a0f; transition: transform .08s; }
@@ -423,6 +426,7 @@
       <div class="lbLevel" title="Niveau"><span id="lvNum">1</span><div class="lvBar"><div id="lvFill"></div></div></div>
       <div class="cur"><span class="ico bo"></span><b id="curBo">0</b></div>
       <div class="cur"><span class="ico cr"></span><b id="curCr">0</b><button id="btnBuyCr" title="Obtenir des Cristaux">+</button></div>
+      <button class="fsBtn" id="btnFsHome" title="Plein écran (P en jeu)">⛶</button>
     </div>
   </div>
   <div id="lobbyBody">
@@ -439,6 +443,7 @@
             <button data-d="facile">Facile</button><button data-d="normal" class="sel">Normal</button><button data-d="difficile">Difficile</button>
           </div>
           <div id="soloBlock">
+            <div class="seg" id="squadSeg"><button data-s="solo" class="sel">👤 Solo</button><button data-s="duo">👥 Duo <small>(avec un robot allié)</small></button></div>
             <button class="btn play" id="btnSolo">JOUER · SOLO</button>
             <div class="passMini" id="passMini"></div>
             <div class="mrow"><button class="btn alt" id="btnCreate">CRÉER UN SALON</button><button class="btn alt" id="btnJoin">REJOINDRE</button></div>
@@ -447,7 +452,7 @@
             <div class="roomTitle">SALON EN LIGNE</div>
             <div id="roomCode" class="roomCode">…</div>
             <p id="roomHint" class="muted"></p>
-            <div class="seg" id="modeSeg"><button data-m="br" class="sel">Battle royale (100)</button><button data-m="arena">Arène entre potes</button></div>
+            <div class="seg" id="modeSeg"><button data-m="br" class="sel">Battle royale (100)</button><button data-m="duo">Duo (100)</button><button data-m="arena">Arène entre potes</button></div>
             <div class="seg" id="teamSeg"><button data-t="1" class="sel">En équipe avec mes potes</button><button data-t="0">Chacun pour soi</button></div>
             <div id="arenaOpts" class="hidden">
               <div class="seg" id="goalSeg"><button data-g="0" class="sel">Score libre ∞</button><button data-g="10">Premier à 10</button><button data-g="20">Premier à 20</button></div>
@@ -571,6 +576,7 @@
     <div class="row"><span>Afficher les FPS</span><input type="checkbox" id="setFps"></div>
     <div class="row"><span>Astuces de jeu (tutoriel)</span><input type="checkbox" id="setTips"></div>
     <div class="row"><span>Résolution dynamique (vise 60 FPS)</span><input type="checkbox" id="setDyn"></div>
+    <button class="btn alt" id="btnFsPause">⛶ PLEIN ÉCRAN</button>
     <button class="btn alt" id="btnKeys">⌨️ PERSONNALISER LES TOUCHES</button>
     <button class="btn alt hidden" id="btnLoadoutPause">🎒 MON ÉQUIPEMENT D'ARÈNE</button>
     <button class="btn alt hidden" id="btnEndArena">🏁 TERMINER L'ARÈNE</button>
@@ -686,7 +692,7 @@ const POIS = [
   { name: 'Camp Pinède',             type: 'camp',    x: -40,  z: -330, r: 45 },
   { name: 'Anse Bulle',              type: 'hameau',  x: 110,  z: 380,  r: 50 },
   { name: 'Crête Givrée',            type: 'sommet',  x: 300,  z: -260, r: 22, zr: 60 },
-  { name: 'La Casse',                type: 'casse',   x: -120, z: 110,  r: 55 },
+  { name: 'La Casse',                type: 'casse',   x: -120, z: 110,  r: 55, flat: 0.86 },
   { name: 'La Centrale',             type: 'centrale',x: 340,  z: -30,  r: 65 },
   { name: 'La Forge',                type: 'forge',   x: -330, z: 60,   r: 60 },
   { name: 'Le Cargo échoué',         type: 'cargo',   x: 0,    z: 0,    r: 0, zr: 45 },
@@ -712,9 +718,12 @@ function rawHeight(x, z) {
   return h * mask + (mask - 1) * 14;
 }
 function heightFn(x, z) {
-  const h = heightFnBase(x, z);
+  let h = heightFnBase(x, z);
   const q = canyonQuery(x, z);
-  return q ? Math.min(h, canyonCut(q.d, q.bot)) : h;
+  if (!q) return h;
+  // pas de lac qui chevauche la rivière : les cuvettes qui touchent le canyon sont comblées (berges en herbe)
+  if (q.s < 0.86 && h < CONFIG.WATER + 2.4 && q.d < CAN_BANK + 30) h += (CONFIG.WATER + 2.4 - h) * (1 - smoothstep(CAN_BANK + 12, CAN_BANK + 30, q.d));
+  return Math.min(h, canyonCut(q.d, q.bot));
 }
 const H = (i, j) => heights[j * VN + i];
 function groundHeight(x, z) {
@@ -1689,7 +1698,7 @@ function heightFnBase(x, z) {
   for (const p of POIS) {
     if (!p.r) continue;
     const d = Math.hypot(x - p.x, z - p.z);
-    if (d < p.r) { const w = 1 - smoothstep(p.r * 0.6, p.r, d); h += (p.y - h) * w; }
+    if (d < p.r) { const w = 1 - smoothstep(p.r * (p.flat || 0.6), p.r, d); h += (p.y - h) * w; }
   }
   for (const p of POIS) if (p.type === 'ovni') h = ufoCrater(p, x, z, h);
   for (const pd of pads) {
@@ -1969,8 +1978,12 @@ function buildCasse(p) {
     for (let t = -F; t < F; t += 4) {
       if (Math.abs(t + 2) < 5) continue;
       const cx = horiz ? X + t + 2 : X + ax, cz = horiz ? Z + az : Z + t + 2;
-      box(cx, y0 + 1.3, cz, horiz ? 4 : 0.15, 2.6, horiz ? 0.15 : 4, (t / 4) & 1 ? 0x8a8f96 : 0x7a7f86);
-      box(horiz ? cx - 2 : cx, y0 + 1.4, horiz ? cz : cz - 2, 0.22, 2.8, 0.22, 0x4a4f56, false);
+      // chaque panneau suit le terrain : il descend jusqu'au point le plus bas sous lui (plus de tôle qui lévite)
+      const gs = [-2, -1, 0, 1, 2].map(o => groundHeight(horiz ? cx + o : cx, horiz ? cz : cz + o));
+      const gLo = Math.min(...gs) - 0.35, gTop = Math.max(y0, ...gs) + 2.6;
+      box(cx, (gLo + gTop) / 2, cz, horiz ? 4 : 0.15, gTop - gLo, horiz ? 0.15 : 4, (t / 4) & 1 ? 0x8a8f96 : 0x7a7f86);
+      const px = horiz ? cx - 2 : cx, pz = horiz ? cz : cz - 2, gp = groundHeight(px, pz);
+      box(px, (gp - 0.4 + Math.max(y0, gp) + 2.8) / 2, pz, 0.22, Math.max(y0, gp) + 3.2 - gp, 0.22, 0x4a4f56, false);
     }
   }
   // piles de voitures écrasées et tas de ferraille
@@ -2824,13 +2837,22 @@ function buildRiver() {
   riverTex = makeWaterTexture();
   const pts = canyon.pts;
   const pos = [], uv = [], idx = [];
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i], q = pts[Math.min(pts.length - 1, i + 1)], o = pts[Math.max(0, i - 1)];
-    let tx = q.x - o.x, tz = q.z - o.z; const tl = Math.hypot(tx, tz); tx /= tl; tz /= tl;
-    const y = riverSurface(p.bot);
-    pos.push(p.x - tz * (CAN_BED + 0.4), y, p.z + tx * (CAN_BED + 0.4), p.x + tz * (CAN_BED + 0.4), y, p.z - tx * (CAN_BED + 0.4));
+  // bassin au pied de la cascade : la rivière se prolonge en demi-cercle jusqu'au fond du cirque
+  const hx0 = pts[0].x - pts[3].x, hz0 = pts[0].z - pts[3].z, hl0 = Math.hypot(hx0, hz0);
+  const RW = CAN_BED + 0.4, pool = [];
+  for (const t of [RW - 0.3, RW - 1.2, RW - 2.6, 5, 3.2, 1.5]) pool.push({ x: pts[0].x + hx0 / hl0 * t, z: pts[0].z + hz0 / hl0 * t, w: Math.sqrt(Math.max(0.4, RW * RW - t * t)), L: -t, bot: pts[0].bot, tx: -hx0 / hl0, tz: -hz0 / hl0 });
+  const rows = pool.concat(pts);
+  for (let i = 0; i < rows.length; i++) {
+    const p = rows[i];
+    let tx = p.tx, tz = p.tz;
+    if (tx === undefined) {
+      const j = i - pool.length, q = pts[Math.min(pts.length - 1, j + 1)], o = pts[Math.max(0, j - 1)];
+      tx = q.x - o.x; tz = q.z - o.z; const tl = Math.hypot(tx, tz); tx /= tl; tz /= tl;
+    }
+    const y = riverSurface(p.bot), w = p.w ?? RW;
+    pos.push(p.x - tz * w, y, p.z + tx * w, p.x + tz * w, y, p.z - tx * w);
     uv.push(0, p.L / 16, 1, p.L / 16);
-    if (i < pts.length - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    if (i < rows.length - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -2846,23 +2868,32 @@ function buildRiver() {
     const d = CAN_BANK + Hh / CAN_SLOPE;
     if (heightFnBase(p0.x + bx * d, p0.z + bz * d) >= bottom + 1 + Hh) Hf = Hh; else break;
   }
-  const d0 = CAN_BANK - 1.5, d1 = CAN_BANK + Hf / CAN_SLOPE;
-  const wt = makeWaterTexture();
-  const fpos = [], fuv = [];
-  for (const [d, y, v] of [[d0, bottom + 0.6, 0], [d1, bottom + 1 + Hf + 0.4, Hf / 10]])
-    fpos.push(p0.x + bx * d - bz * 4.5, y, p0.z + bz * d + bx * 4.5, p0.x + bx * d + bz * 4.5, y, p0.z + bz * d - bx * 4.5), fuv.push(0, v, 1, v);
+  const d0 = CAN_BED - 2.2, d1 = CAN_BANK + Hf / CAN_SLOPE;
+  // la chute épouse la paroi d'un seul tenant : du ruisseau en haut jusque dans le bassin en bas
+  const fpos = [], fuv = [], fidx = [], FN = Math.max(8, Math.ceil((d1 + 1.5 - d0) / 0.8));
+  let fv = 0, prevY = null;
+  for (let k = 0; k <= FN; k++) {
+    const d = d0 + (d1 + 1.5 - d0) * k / FN, cx = p0.x + bx * d, cz = p0.z + bz * d;
+    const hw = 4.5 + 0.5 * Math.min(1, Math.max(0, (d1 - d) / 6));     // un peu plus large en bas (l'eau s'étale)
+    const lx = cx - bz * hw, lz = cz + bx * hw, rx = cx + bz * hw, rz = cz - bx * hw;
+    const yc = groundHeight(cx, cz);
+    if (prevY !== null) fv += Math.hypot((d1 + 1.5 - d0) / FN, yc - prevY) / 10;
+    prevY = yc;
+    fpos.push(lx, groundHeight(lx, lz) + 0.4, lz, rx, groundHeight(rx, rz) + 0.4, rz);
+    fuv.push(0, fv, 1, fv);
+    if (k < FN) { const j = k * 2; fidx.push(j, j + 2, j + 1, j + 1, j + 2, j + 3); }
+  }
   const fg = new THREE.BufferGeometry();
-  fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos.map((v, i) => v + (i % 3 === 1 ? 0 : 0)), 3));
+  fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
   fg.setAttribute('uv', new THREE.Float32BufferAttribute(fuv, 2));
-  fg.setIndex([0, 2, 1, 1, 2, 3]); fg.computeVertexNormals();
+  fg.setIndex(fidx); fg.computeVertexNormals();
   const fall = new THREE.Mesh(fg, flowWaterMaterial(1.4, 2.2, 0.9));
-  fall.position.y = 0.3;
   scene.add(fall);
   // petit ruisseau qui alimente la cascade
   const sx = p0.x + bx * d1, sz = p0.z + bz * d1;
   const spos = [], suv = [], sidx = [];
   for (let k = 0; k <= 10; k++) {
-    const x = sx + bx * k * 3, z = sz + bz * k * 3, y = heightFnBase(x, z) + 0.25;
+    const x = sx + bx * k * 3, z = sz + bz * k * 3, y = groundHeight(x, z) + 0.32;
     spos.push(x - bz * 2.2, y, z + bx * 2.2, x + bz * 2.2, y, z - bx * 2.2); suv.push(0, k * 0.4, 1, k * 0.4);
     if (k < 10) { const j = k * 2; sidx.push(j, j + 2, j + 1, j + 1, j + 2, j + 3); }
   }
@@ -5949,6 +5980,32 @@ const iconOf = it => it.kind === 'weapon' ? itemIcon('weapon', it.type, it.rarit
    9. ENTITÉS (toi + les robots) & PHYSIQUE PARTAGÉE
    ===================================================================== */
 const entities = [];
+// ---------- ÉQUIPES : e.team identique = coéquipiers (mode Duo, ou potes en ligne)
+const MATCH = { duo: false };
+const sameTeam = (a, b) => !!a && !!b && a !== b && a.team != null && a.team === b.team;
+const teamKeyOf = e => e.team != null ? 't' + e.team : 'e' + e.id;
+const teamMode = () => (online() && NET.team) || MATCH.duo;
+function teamsAlive() { const s = new Set(); for (const e of entities) if (e.alive) s.add(teamKeyOf(e)); return s.size; }
+const mateAlive = e => entities.some(o => o.alive && sameTeam(o, e));
+// répartit tout le monde en équipes ; en Duo, un robot complète l'équipe d'un joueur seul et suit son chef de file
+function assignTeams() {
+  for (const e of entities) e.team = null;
+  const hs = entities.filter(e => e.human || e === player), bots = entities.filter(e => e.ai);
+  if (!MATCH.duo) { if (online() && NET.team && !isArena()) for (const e of hs) e.team = 0; return; }
+  let tid = 0;
+  for (let i = 0; i < hs.length; i += 2, tid++) {
+    hs[i].team = tid;
+    if (hs[i + 1]) { hs[i + 1].team = tid; continue; }
+    const b = bots.shift(); if (!b) continue;
+    b.team = tid; b.ai.leader = hs[i]; b.ai.ally = true; b.ai.jumpAt = 2; b.ai.persona = 'soldat';
+  }
+  while (bots.length) {
+    const a = bots.shift(), b = bots.shift();
+    a.team = tid;
+    if (b) { b.team = tid; b.ai.leader = a; b.ai.jumpAt = Math.min(0.97, a.ai.jumpAt + 0.004); b.ai.goal = a.ai.goal.clone().add(new THREE.Vector3(rand(-8, 8), 0, rand(-8, 8))); }
+    tid++;
+  }
+}
 let player = null;
 const BOT_NAMES = ['Boulon', 'Rivet', 'Pixel', 'Turbo', 'Néon', 'Volt', 'Gizmo', 'Ferraille', 'Quartz', 'Zinc', 'Piston', 'Diode', 'Cobalt', 'Écrou', 'Servo', 'Laser', 'Chrome', 'Bobine', 'Tungstène', 'Circuit', 'Ressort', 'Vérin', 'Rouage', 'Nano'];
 const BOT_COLORS = [0xff6b35, 0x3fa7ff, 0x7bdc4a, 0xffd23f, 0xc86bff, 0xff4f8b, 0x35d6c4, 0xe6e6e6, 0x8a6bff, 0xff9d5c];
@@ -6822,12 +6879,13 @@ function killPopup(name) {
 }
 function applyDamage(t, dmg, attacker, weaponName, head, storm = false) {
   if (!t.alive || gameOver) return;
-  if (online() && NET.team && attacker && attacker !== t && attacker.human && t.human) return;   // pas de tir ami
+  if (attacker && sameTeam(attacker, t)) return;   // pas de tir ami
+  if (attacker && attacker !== t) { t.lastHitBy = attacker; t.lastHitT = gameTime; attacker.lastHitTgt = t; attacker.lastHitTgtT = gameTime; }
   if (isClient() && t !== player) {     // joueur en ligne : c'est l'hôte qui applique les dégâts aux autres
     if (attacker === player && !storm) { netSend({ t: 'hit', id: t.id, d: r1(dmg), h: !!head, wn: weaponName }); hitFeedback(t, Math.max(1, Math.round(dmg)), head); }
     return;
   }
-  if (attacker && attacker.ai && attacker !== t) dmg *= t.ai ? BOT_VS_BOT : (DIFFS[settings.diff] || DIFFS.normal).dmgP;
+  if (attacker && attacker.ai && attacker !== t) dmg *= t.ai ? (attacker.ai.ally ? 0.8 : BOT_VS_BOT) : (DIFFS[settings.diff] || DIFFS.normal).dmgP;
   dmg = Math.max(1, Math.round(dmg));
   if (t.remote) {                       // hôte : un pote gère lui-même ses PV, on lui transmet le coup
     if (!storm) { const c = NET.conns.get(t.remote); if (c) c.conn.send({ t: 'hurt', d: dmg, by: attacker ? attacker.id : -1, wn: weaponName, h: !!head }); }
@@ -6856,8 +6914,8 @@ function applyDamage(t, dmg, attacker, weaponName, head, storm = false) {
 }
 // --- À TERRE (en équipe) : au lieu d'être éliminé, on rampe ; un coéquipier peut nous réanimer
 const KO_BLEED = 4;                    // points de survie perdus par seconde (100 → ~25 s)
-const allyStanding = t => entities.some(e => e !== t && e.human && e.alive && !e.ko && e.mode !== 'ship');
-const canKO = t => online() && NET.team && !isArena() && t.human && !t.ko && allyStanding(t);
+const allyStanding = t => entities.some(e => sameTeam(e, t) && e.alive && !e.ko && e.mode !== 'ship');
+const canKO = t => teamMode() && !isArena() && (t.human || t === player) && !t.ko && allyStanding(t);
 function goKO(t, attacker, wn) {
   if (t.board) dismountBoard(t);
   t.ko = true; t.hp = 1; t.shield = 0; t.koHp = 100;
@@ -6898,7 +6956,7 @@ function aliveCount() { let n = 0; for (const e of entities) if (e.alive) n++; r
 function eliminate(t, killer, weaponName, storm) {
   t.ko = false;
   if (t.board) dismountBoard(t);
-  t.placement = aliveCount();
+  t.placement = MATCH.duo ? teamsAlive() : aliveCount();
   t.alive = false; t.hp = 0; t.shield = 0;
   t.model.root.visible = false;
   addPuff(_v.copy(t.pos).add(_v2.set(0, 1, 0)), 0xffffff, 1.6, 0.6);
@@ -6916,8 +6974,7 @@ function eliminate(t, killer, weaponName, storm) {
   drops.forEach((it, i) => {
     const a = i / Math.max(1, drops.length) * Math.PI * 2;
     const x = t.pos.x + Math.cos(a) * 1.3, z = t.pos.z + Math.sin(a) * 1.3;
-    const y = t.swimming ? CONFIG.WATER : Math.max(groundHeight(x, z), t.pos.y);
-    spawnPickup(it, x, y, z);
+    spawnDrop(it, x, t.swimming ? Math.max(t.pos.y, waterLevelAt(x, z)) : t.pos.y, z);
   });
   t.inv = [null, null, null, null, null];
   t.killer = killer && killer !== t ? killer : null;
@@ -6937,8 +6994,11 @@ function eliminate(t, killer, weaponName, storm) {
     return;
   }
   if (t === player) onPlayerDeath();
+  else if (duoWait && sameTeam(t, player) && !mateAlive(player) && !player.alive) {   // le dernier de ton duo vient de tomber
+    duoWait = false; spectating = false; player.placement = t.placement; player.deathCause = 'ton duo est éliminé'; showDeathScreen();
+  }
   const alive = aliveCount();
-  const teamDone = online() && NET.team && alive > 0 && entities.every(e => !e.alive || e.human);
+  const teamDone = teamMode() && alive > 0 && teamsAlive() <= 1;
   if (!isClient() && (alive <= 1 || teamDone) && !gameOver) onGameEnd(entities.find(e => e.alive));
   else if (spectateTarget === t) pickSpectate(t.killer);
 }
@@ -7041,6 +7101,28 @@ const beamGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6);
 const beamMats = RARITY.map(rr => new THREE.MeshBasicMaterial({ color: rr.hex, transparent: true, opacity: 0.45 }));
 const ringGeo = new THREE.RingGeometry(0.45, 0.6, 24).rotateX(-Math.PI / 2);
 const ringMats = RARITY.map(rr => new THREE.MeshBasicMaterial({ color: rr.hex, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+// hauteur où un objet lâché en l'air vient se poser : sol, eau, plancher, toit ou construction sous lui
+function landingY(x, y, z) {
+  const g = groundHeight(x, z);
+  if (y < g - 0.6) return y;                       // sous terre (tunnel, parking) : on reste où on est
+  let f = Math.max(g, waterLevelAt(x, z));
+  for (const b of queryColliders(x - 0.05, z - 0.05, x + 0.05, z + 0.05)) {
+    if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+    if (b.maxX - b.minX < 0.45 || b.maxZ - b.minZ < 0.45) continue;   // pas en équilibre sur un mur fin ou une clôture
+    let top = b.maxY;
+    if (b.ramp) { const R = b.ramp; let t = R.axis === 'x' ? (x - b.minX) / (b.maxX - b.minX) : (z - b.minZ) / (b.maxZ - b.minZ); if (R.dir < 0) t = 1 - t; top = b.minY + Math.min(1, Math.max(0, t)) * (b.maxY - b.minY); }
+    if (top > f && top <= y + 0.35) f = top;
+  }
+  return f;
+}
+// objet lâché (élimination, inventaire) : posé là où il atterrit, avec une petite chute visible
+function spawnDrop(item, x, y, z) {
+  const ly = landingY(x, y + 0.2, z);
+  const p = spawnPickup(item, x, ly, z);
+  p.dropped = true;
+  if (y > ly + 0.4) { p.fy = y; p.vy = 0; p.mesh.position.y = y; }
+  return p;
+}
 function spawnPickup(item, x, y, z, nav = null) {
   const g = new THREE.Group();
   let core;
@@ -7113,6 +7195,16 @@ function updateLoot(dt) {
     if (!p.alive) { pickups.splice(i, 1); continue; }
     const near = p.pos.distanceToSquared(camera.position) < 90 * 90;
     p.mesh.visible = near;
+    if (p.dropped && !(p.fy !== undefined) && (p.chk = (p.chk || 0) - dt) <= 0) {   // le support a été détruit (construction cassée) : il retombe
+      p.chk = 0.5;
+      const ly = landingY(p.pos.x, p.pos.y + 0.1, p.pos.z);
+      if (ly < p.pos.y - 0.25) { p.fy = p.pos.y; p.vy = 0; p.pos.y = ly; }
+    }
+    if (p.fy !== undefined) {
+      p.vy += 24 * dt; p.fy -= p.vy * dt;
+      if (p.fy <= p.pos.y) { p.fy = undefined; p.mesh.position.y = p.pos.y; if (near) addPuff(_v.copy(p.pos).add(_v2.set(0, 0.2, 0)), 0xd8d2c4, 0.5, 0.3); }
+      else p.mesh.position.y = p.fy;
+    }
     if (near) { p.core.rotation.y += dt * 1.5; p.core.position.y = 0.45 + Math.sin(t * 2 + i) * 0.08; }
   }
 }
@@ -7514,7 +7606,11 @@ function updateShip(dt) {
   ship.mesh.position.copy(ship.pos);
   for (const pr of ship.props) pr.rotation.z += dt * 12;
   if (ship.active) {
-    for (const e of entities) if (e.mode === 'ship' && e.ai && p >= e.ai.jumpAt) jumpFromShip(e);
+    for (const e of entities) if (e.mode === 'ship' && e.ai) {
+      const Ld = e.ai.leader;
+      if (Ld && Ld.mode !== 'ship') e.ai.lj = e.ai.lj ?? gameTime;          // il saute juste après son coéquipier
+      if (p >= e.ai.jumpAt || (e.ai.lj !== undefined && gameTime - e.ai.lj > 0.6)) jumpFromShip(e);
+    }
     if (p >= 1) {
       for (const e of entities) if (e.mode === 'ship') jumpFromShip(e);
       ship.active = false;
@@ -7863,7 +7959,7 @@ function botThink(b) {
   const sight = (b.inv.some(x => x && x.type === 'sniper') ? 110 : 55) * diff.sight * P.sight;
   let best = null, bestScore = 1, noise = null, noiseD = P.hear;
   for (const e of entities) {
-    if (e === b || !e.alive || e.mode === 'ship' || e.mode === 'fall') continue;
+    if (e === b || !e.alive || e.mode === 'ship' || e.mode === 'fall' || sameTeam(e, b)) continue;
     const d = b.pos.distanceTo(e.pos);
     const sc = d / detectRange(e, sight);
     if (sc < bestScore) { bestScore = sc; best = e; }
@@ -7871,6 +7967,12 @@ function botThink(b) {
   }
   const attacked = ai.threat && ai.threat.alive && gameTime - ai.threatT < 3;
   if (ai.threat && ai.threat.alive && gameTime - ai.threatT < 4 && b.pos.distanceTo(ai.threat.pos) < 160) best = ai.threat;
+  // en duo : il couvre son coéquipier (celui qui lui tire dessus, ou celui sur qui il tire)
+  const L = ai.leader && ai.leader.alive && ai.leader.mode !== 'ship' ? ai.leader : null;
+  if (L && !attacked) {
+    const cand = [[L.lastHitBy, L.lastHitT], [L.lastHitTgt, L.lastHitTgtT]];
+    for (const [f, ft] of cand) if (f && f.alive && !sameTeam(f, b) && f.mode !== 'ship' && gameTime - (ft || -99) < 5 && b.pos.distanceTo(f.pos) < 130) { best = f; break; }
+  }
   ai.los = false;
   if (best && hasLOS(b, best)) {
     if (ai.target !== best) ai.reactUntil = gameTime + diff.react * rand(0.7, 1.3);
@@ -7894,6 +7996,13 @@ function botThink(b) {
   const stormUrgent = stormOut || (distNext > stormNext.r * 0.9 && (storm.shrinking || storm.timer < 30));
   const total = b.hp + b.shield;
   if (b.healT > 0) { ai.state = 'heal'; return; }
+  // coéquipier à terre : il fonce le réanimer (sauf s'il est lui-même en train de se faire descendre)
+  if (L && L.ko && !(attacked && total < 45)) {
+    const dl = Math.hypot(L.pos.x - b.pos.x, L.pos.z - b.pos.z);
+    if (dl < 1.9 && Math.abs(L.pos.y - b.pos.y) < 2) { ai.path = []; startChannel(b, 'revive', { zone: null, target: L, pos: L.pos }, 4); ai.state = 'revive'; return; }
+    if (ai.state !== 'revive' || ai.path.length === 0 || gameTime - (ai.folT || 0) > 1.5) { ai.folT = gameTime; setPathTo(b, L.pos.x, L.pos.z, null, L.pos.y); }
+    ai.state = 'revive'; return;
+  }
   if (t && !(stormOut && total < 40)) {
     const act = combatChoice(b, t, dist, hasW, total, attacked);
     if (act === 'fight' || act === 'rush') { ai.state = act; return; }
@@ -7905,6 +8014,18 @@ function botThink(b) {
     }
   }
   if (ai.state === 'flee' && gameTime < ai.fleeUntil && ai.path.length) return;
+  // en duo : il reste collé à son coéquipier (hystérésis : il repart quand l'écart dépasse 24 m, s'arrête à ~6 m)
+  if (L) {
+    const dl = Math.hypot(L.pos.x - b.pos.x, L.pos.z - b.pos.z) + Math.abs(L.pos.y - b.pos.y) * 0.5;
+    if (dl > (ai.state === 'follow' ? 6 : 24) && !(t && ai.los && dist < 35)) {
+      if (ai.state !== 'follow' || ai.path.length === 0 || gameTime - (ai.folT || 0) > 1.6) {
+        ai.folT = gameTime; const a = b.id * 2.4;
+        setPathTo(b, L.pos.x + Math.cos(a) * 3.5, L.pos.z + Math.sin(a) * 3.5, null, L.pos.y);
+      }
+      ai.state = 'follow'; return;
+    }
+  }
+  const nearL = (x, z, r) => !L || Math.hypot(x - L.pos.x, z - L.pos.z) < r;
   // soins si personne ne le voit
   if (total < 70 && (!t || !ai.los || dist > 30)) {
     const order = b.hp < 40 ? ['medkit', 'bandage', 'bigshield', 'smallshield'] : b.hp < 75 ? ['bandage', 'medkit', 'smallshield', 'bigshield'] : ['bigshield', 'smallshield'];
@@ -7947,7 +8068,7 @@ function botThink(b) {
   if (weapons === 0) {
     let bp = null, bd = 120 * 120;
     for (const p of pickups) {
-      if (!p.alive || p.item.kind !== 'weapon') continue;
+      if (!p.alive || p.item.kind !== 'weapon' || !nearL(p.pos.x, p.pos.z, 30)) continue;
       const d = p.pos.distanceToSquared(b.pos);
       if (d < bd && Math.abs(p.pos.y - b.pos.y) < 3) { bd = d; bp = p; }
     }
@@ -7957,7 +8078,7 @@ function botThink(b) {
     }
   }
   // le planqué : une fois équipé, il s'installe dans une cachette et attend
-  if (ai.persona === 'planque' && weapons >= 1 && (heals || gameTime - b.landedAt > 50)) {
+  if (ai.persona === 'planque' && !L && weapons >= 1 && (heals || gameTime - b.landedAt > 50)) {
     const c = storm.next.r > 0 ? storm.next : storm.cur;
     if (!ai.hide || Math.hypot(ai.hide.x - c.x, ai.hide.z - c.z) > c.r * 0.9) {
       ai.hide = chooseHide(b);
@@ -7976,7 +8097,7 @@ function botThink(b) {
       ai.chest = null;
       let bd = 70;
       for (const c of chests) {
-        if (c.opened || !c.reachable || ai.badChests.has(c)) continue;
+        if (c.opened || !c.reachable || ai.badChests.has(c) || !nearL(c.pos.x, c.pos.z, 22)) continue;
         if (c.kind === 'ammo' && !botNeedsAmmo(b)) continue;
         const d = Math.hypot(c.pos.x - b.pos.x, c.pos.z - b.pos.z);
         if (d < bd) { bd = d; ai.chest = c; }
@@ -7995,12 +8116,12 @@ function botThink(b) {
     for (const p of pickups) {
       if (!p.alive) continue;
       const d = p.pos.distanceToSquared(b.pos);
-      if (d < bd2 && Math.abs(p.pos.y - b.pos.y) < 3 && botWants(b, p.item)) { bd2 = d; bp = p; }
+      if (d < bd2 && Math.abs(p.pos.y - b.pos.y) < 3 && botWants(b, p.item) && nearL(p.pos.x, p.pos.z, 22)) { bd2 = d; bp = p; }
     }
     if (bp) { if (ai.pickTarget !== bp || ai.path.length === 0) { ai.pickTarget = bp; setPathTo(b, bp.pos.x, bp.pos.z, bp.nav); } ai.state = 'pickup'; return; }
   }
   // chasse au bruit : les agressifs (et un peu les soldats) vont là où ça tire
-  if (hasW && ai.noise && gameTime - ai.noise.t < 12 && total > 60) {
+  if (hasW && ai.noise && gameTime - ai.noise.t < 12 && total > 60 && nearL(ai.noise.x, ai.noise.z, 40)) {
     if (Math.hypot(ai.noise.x - b.pos.x, ai.noise.z - b.pos.z) > 8) {
       if (ai.state !== 'hunt' || ai.path.length === 0) setPathTo(b, ai.noise.x, ai.noise.z, null);
       ai.state = 'hunt'; return;
@@ -8008,6 +8129,10 @@ function botThink(b) {
     ai.noise = null;
   }
   // balade dans la zone sûre (les prudents restent vers le centre)
+  if (L) {                               // en duo : il patrouille autour de son coéquipier
+    if (ai.state !== 'roam' || ai.path.length === 0) { const a = Math.random() * Math.PI * 2; setPathTo(b, L.pos.x + Math.cos(a) * 5, L.pos.z + Math.sin(a) * 5, null, L.pos.y); }
+    ai.state = 'roam'; return;
+  }
   if (ai.state !== 'roam' || ai.path.length === 0) {
     ai.goal = randomPointInCircle(storm.next.r > 0 ? storm.next : storm.cur, ai.persona === 'prudent' ? 0.35 : 0.7);
     setPathTo(b, ai.goal.x, ai.goal.z, null);
@@ -8018,7 +8143,8 @@ function updateBot(b, dt) {
   const ai = b.ai;
   if (b.mode === 'ship') return;
   if (b.mode === 'fall' || b.mode === 'glide' || b.mode === 'launch') {
-    const g = ai.path[0] || ai.goal || b.pos;
+    const AL = ai.leader && ai.leader.alive && ai.leader.mode !== 'ship' ? ai.leader : null;   // en duo : il atterrit avec son coéquipier
+    const g = AL ? (AL.ai && AL.mode !== 'ground' ? (AL.ai.path[0] || AL.ai.goal || AL.pos) : AL.pos) : ai.path[0] || ai.goal || b.pos;
     let wx = g.x - b.pos.x, wz = g.z - b.pos.z;
     const L = Math.hypot(wx, wz);
     if (L < 4) { wx = 0; wz = 0; } else { wx /= L; wz /= L; }
@@ -8118,7 +8244,7 @@ function updateBot(b, dt) {
           for (const p of pickups) if (p.alive && p.pos.distanceToSquared(b.pos) < 9) botTake(b, p);
         }
       } else { wx = dx / d; wz = dz / d; }
-      b.sprint = ai.state === 'storm' || ai.state === 'flee' || ai.state === 'chase' || (ai.state === 'hunt' && d > 10) || d > 25;
+      b.sprint = ai.state === 'storm' || ai.state === 'flee' || ai.state === 'chase' || ai.state === 'revive' || (ai.state === 'follow' && d > 4) || (ai.state === 'hunt' && d > 10) || d > 25;
       speed = b.sprint ? CONFIG.SPRINT : CONFIG.WALK;
     }
     if (wx || wz) b.yaw = lerpAngle(b.yaw, Math.atan2(-wx, -wz), 1 - Math.exp(-10 * dt));
@@ -8224,6 +8350,8 @@ function updatePlayer(dt) {
   const it = e.buildMode || e.board || e.mantle ? null : e.inv[e.sel];
   if (it && it.kind === 'weapon') {
     const d = WEAPONS[it.type];
+    // rechargement automatique : chargeur vide (arme ramassée vide ou dernière balle tirée) → on recharge tout seul
+    if (it.mag <= 0 && e.reloadT <= 0 && !(e.healT > 0) && e.ammo[d.ammo] > 0 && gameTime >= e.nextShot - 0.05) startReload(e);
     if ((d.auto && fireHeld()) || clickQueued) {
       if (it.mag <= 0 && e.reloadT <= 0) { if (e.ammo[d.ammo] > 0) startReload(e); else if (clickQueued) flashCenter(`Plus de ${AMMO[d.ammo].toLowerCase()}`); }
       else {
@@ -8622,7 +8750,7 @@ function updateRevealMarks() {
   const on = state === 'play' && player && gameTime < reveal.until && reveal.self;
   let n = 0;
   if (on) for (const e of entities) {
-    if (!e.alive || e === player || e.mode === 'ship' || (e.human && NET.team)) continue;
+    if (!e.alive || e === player || e.mode === 'ship' || sameTeam(e, player)) continue;
     if (Math.hypot(e.pos.x - reveal.x, e.pos.z - reveal.z) > reveal.r) continue;
     _v.set(e.pos.x, e.pos.y + 2.3, e.pos.z).project(camera);
     if (_v.z > 1 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.05) continue;
@@ -8680,7 +8808,7 @@ function dropItem(item) {
   const e = player;
   const x = e.pos.x - Math.sin(camYaw) * 2.3, z = e.pos.z - Math.cos(camYaw) * 2.3, y = e.pos.y;
   if (isClient()) netSend({ t: 'drop', it: packItem(item), p: [r2(x), r2(y), r2(z)] });
-  else spawnPickup(item, x, y, z);
+  else spawnDrop(item, x, y, z);
   e.ammoPickT = gameTime + 3;          // on ne ré-aspire pas tout de suite ce qu'on vient de lâcher
   playSound('pickup', 0.5);
 }
@@ -8958,6 +9086,7 @@ const KEY_ACTIONS = [
   { id: 'reload', g: 'ACTIONS', label: 'Recharger', ch: 'r' },
   { id: 'inventory', g: 'ACTIONS', label: 'Inventaire', def: ['Tab'] },
   { id: 'map', g: 'ACTIONS', label: 'Carte', ch: 'm' },
+  { id: 'fullscreen', g: 'ACTIONS', label: 'Plein écran', ch: 'p' },
   { id: 'help', g: 'ACTIONS', label: 'Aide (rappel des touches)', ch: 'h' },
   { id: 'slot1', g: 'ARMES ET OBJETS', label: 'Case 1', def: ['Digit1'] },
   { id: 'slot2', g: 'ARMES ET OBJETS', label: 'Case 2', def: ['Digit2'] },
@@ -9118,7 +9247,7 @@ function updateHUD() {
   else if (it) $('ammoInfo').innerHTML = `${HEALS[it.type].name}<br><b>×${it.count}</b> — clic gauche pour utiliser`;
   else $('ammoInfo').textContent = e.sel === -1 ? 'Clé à molette : arbres → bois, rochers → pierre, carcasses → métal' : 'Mains vides';
   if (e.buildMode) $('ammoInfo').innerHTML = `Construction : <b>${PIECES[e.buildType].name}</b> en <b style="color:${MATS[e.buildMat].icon}">${MATS[e.buildMat].name.toLowerCase()}</b> · clic gauche pour poser`;
-  $('reserve').innerHTML = MAT_KEYS.map(m => `<span style="color:${MATS[m].icon}">${m === e.buildMat ? '▸ ' : ''}${MATS[m].name} : <b>${e[m]}</b></span>`).join(' · ') + '<br>' + Object.keys(AMMO).map(k => `${AMMO[k]} : <b>${e.ammo[k]}</b>`).join('<br>') + `<br><span style="opacity:.8">Noyau de secours : <b>${online() ? 'désactivé en ligne' : core.used ? 'utilisé' : 'prêt'}</b></span>`;
+  $('reserve').innerHTML = MAT_KEYS.map(m => `<span style="color:${MATS[m].icon}">${m === e.buildMat ? '▸ ' : ''}${MATS[m].name} : <b>${e[m]}</b></span>`).join(' · ') + '<br>' + Object.keys(AMMO).map(k => `${AMMO[k]} : <b>${e.ammo[k]}</b>`).join('<br>') + (MATCH.duo ? '<br><span style="opacity:.8">Duo : ton coéquipier peut te <b>réanimer</b></span>' : `<br><span style="opacity:.8">Noyau de secours : <b>${online() ? 'désactivé en ligne' : core.used ? 'utilisé' : 'prêt'}</b></span>`);
   // progression recharge / soin
   if (e.channel) {
     $('progress').classList.remove('hidden');
@@ -9949,12 +10078,12 @@ function roomUI() {
     ? [{ name: myName() + ' (hôte)' }, ...[...NET.conns.values()].filter(c => c.name).map(c => ({ name: c.name }))]
     : (NET.lobby || []).map((n, i) => ({ name: n + (i === 0 ? ' (hôte)' : '') }));
   $('roomList').innerHTML = list.map(p => `<div class="roomP">🤖 ${p.name.replace(/</g, '&lt;')}</div>`).join('') +
-    `<div class="muted" style="margin-top:6px">${list.length} joueur${list.length > 1 ? 's' : ''} · ${NET.mode === 'arena' ? 'arène sans robots, chacun pour soi, réapparition infinie' : 'les places restantes sont prises par des robots (100 au total)'}</div>`;
+    `<div class="muted" style="margin-top:6px">${list.length} joueur${list.length > 1 ? 's' : ''} · ${NET.mode === 'arena' ? 'arène sans robots, chacun pour soi, réapparition infinie' : NET.mode === 'duo' ? 'équipes de 2 (joueurs groupés par 2 dans l\'ordre, un robot complète un joueur seul) · 50 duos au total' : 'les places restantes sont prises par des robots (100 au total)'}</div>`;
   const arena = NET.mode === 'arena';
   document.querySelectorAll('#teamSeg button').forEach(b => { b.classList.toggle('sel', (b.dataset.t === '1') === NET.team); b.disabled = NET.role !== 'host'; });
   document.querySelectorAll('#modeSeg button').forEach(b => { b.classList.toggle('sel', b.dataset.m === (NET.mode || 'br')); b.disabled = NET.role !== 'host'; });
   document.querySelectorAll('#goalSeg button').forEach(b => { b.classList.toggle('sel', +b.dataset.g === (NET.goal || 0)); b.disabled = NET.role !== 'host'; });
-  $('teamSeg').classList.toggle('hidden', arena);
+  $('teamSeg').classList.toggle('hidden', arena || NET.mode === 'duo');
   $('arenaOpts').classList.toggle('hidden', !arena);
   $('btnLaunch').classList.toggle('hidden', NET.role !== 'host');
   $('roomWait').classList.toggle('hidden', NET.role === 'host');
@@ -10083,7 +10212,7 @@ function hostOnData(rec, m) {
       rec.conn.send({ t: 'got', n: m.n, it });
       return;
     }
-    case 'drop': if (e) spawnPickup(unpackItem(m.it), m.p[0], m.p[1], m.p[2]); return;
+    case 'drop': if (e) spawnDrop(unpackItem(m.it), m.p[0], m.p[1], m.p[2]); return;
     case 'rk': if (e) { e.lastShotT = gameTime; spawnRocket(e, new THREE.Vector3(...m.f), new THREE.Vector3(...m.d), m.dmg, m.r); } return;
     case 'ko': if (e) { e.ko = true; e.koHp = 100; addFeed(`${m.by >= 0 && entities[m.by] ? entities[m.by].name : 'La tempête'} a mis ${e.name} à terre`); netBroadcast({ t: 'kofeed', id: e.id, by: m.by }, rec.conn.id); } return;
     case 'rev': {
@@ -10117,12 +10246,13 @@ function startOnlineHost() {
   const humans = [...NET.conns.values()].filter(c => c.name);
   NET.started = true;
   if (NET.mode === 'arena') NET.team = false;
+  if (NET.mode === 'duo') NET.team = true;
   startSolo({ humans, arena: NET.mode === 'arena', goal: NET.goal || 0 });
   chests.forEach((c, i) => c.ci = i);
-  const roster = entities.map(e => [e.name, e.look, e.human ? 1 : 0]);
+  const roster = entities.map(e => [e.name, e.look, e.human ? 1 : 0, e.team]);
   for (const c of humans) {
     c.conn.send({
-      t: 'start', you: c.eid, roster, team: NET.team, diff: settings.diff, time: gameTime, mode: isArena() ? 'arena' : 'br', goal: ARENA.goal,
+      t: 'start', you: c.eid, roster, team: NET.team, duo: MATCH.duo, diff: settings.diff, time: gameTime, mode: isArena() ? 'arena' : 'br', goal: ARENA.goal,
       ship: { dir: ship.dir.toArray(), start: ship.start.toArray(), end: ship.end.toArray(), dur: ship.dur, t: ship.t },
       storm: { cur: storm.cur, next: storm.next, timer: storm.timer, phase: storm.phase },
       chests: chests.length, pk: pickups.filter(p => p.alive).map(p => [p.nid, packItem(p.item), r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)]),
@@ -10266,7 +10396,7 @@ function netClientTick(dt) {
   }
 }
 // ---------- COÉQUIPIERS (mode équipe) : étiquette visible à travers les murs, panneau de vie, carte
-const allies = () => online() && NET.team ? entities.filter(e => e.human && e !== player) : [];
+const allies = () => player && teamMode() && !isArena() ? entities.filter(e => sameTeam(e, player)) : [];
 const tagged = () => isArena() ? entities.filter(e => e.human && e !== player && !e.left) : allies();
 function addNameTag(e, enemy) {
   const c = document.createElement('canvas'); c.width = 320; c.height = 96;
@@ -10584,7 +10714,7 @@ function startSolo(opts = {}) {
     setupShipFrom(C.ship);
     C.roster.forEach(([n, look, human], i) => {
       const e = createEntity(n, look, i === C.you);
-      e.human = !!human;
+      e.human = !!human; e.team = C.roster[i][3] ?? null;
       if (i === C.you) { player = e; name = n; }
     });
   } else {
@@ -10602,14 +10732,17 @@ function startSolo(opts = {}) {
   }
   for (const k in mstats) mstats[k] = 0;
   matchDone = false;
+  MATCH.duo = !opts.arena && !!(C ? C.duo : opts.duo || (online() && NET.mode === 'duo'));
   if (!C && !opts.arena) createBots(opts.humans ? opts.humans.length : 0);
+  if (!C) assignTeams();
   setupStorm();
   gameTime = 0; gameOver = false; spectating = false;
   if (C) {
     Object.assign(storm, { cur: C.storm.cur, next: C.storm.next, timer: C.storm.timer, phase: C.storm.phase });
     Object.assign(power, C.power); train.theta = C.train; gameTime = C.time;
   }
-  if (online() && NET.team) for (const e of entities) if (e.human && e !== player) addNameTag(e);
+  for (const e of allies()) addNameTag(e);
+  duoWait = false;
   if (opts.arena) {
     ARENA.active = true; ARENA.goal = opts.goal || 0;
     buildArena();
@@ -10629,10 +10762,36 @@ function startSolo(opts = {}) {
   lockPointer();
   flashCenter(isArena() ? 'ARÈNE · que le meilleur gagne !' : 'Bienvenue à bord ! Saute quand tu veux.');
 }
-$('btnSolo').onclick = () => startSolo();
+// ---------- PLEIN ÉCRAN (bouton du salon, menu pause, touche P)
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+function toggleFullscreen() {
+  const d = document.documentElement;
+  if (!fsEl()) {
+    const r = d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : d.webkitRequestFullscreen ? d.webkitRequestFullscreen() : null;
+    if (r && r.then) r.then(() => { if (state === 'play' && !gameOver && player && player.alive) lockPointer(); }).catch(() => toast('Plein écran refusé par le navigateur'));
+  } else (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+}
+function fsLabel() {
+  const on = !!fsEl();
+  $('btnFsPause').textContent = on ? '⛶ QUITTER LE PLEIN ÉCRAN' : '⛶ PLEIN ÉCRAN';
+  $('btnFsHome').title = on ? 'Quitter le plein écran' : 'Plein écran (P en jeu)';
+}
+$('btnFsHome').onclick = toggleFullscreen;
+$('btnFsPause').onclick = toggleFullscreen;
+document.addEventListener('fullscreenchange', fsLabel); document.addEventListener('webkitfullscreenchange', fsLabel);
+let squad = 'solo';
+try { if (localStorage.getItem('overdrop_squad') === 'duo') squad = 'duo'; } catch (e) {}
+function setSquad(v) {
+  squad = v; try { localStorage.setItem('overdrop_squad', v); } catch (e) {}
+  document.querySelectorAll('#squadSeg button').forEach(b => b.classList.toggle('sel', b.dataset.s === v));
+  $('btnSolo').textContent = v === 'duo' ? 'JOUER · DUO' : 'JOUER · SOLO';
+}
+$('squadSeg').onclick = e => { const b = e.target.closest('button'); if (b) setSquad(b.dataset.s); };
+setSquad(squad);
+$('btnSolo').onclick = () => startSolo({ duo: squad === 'duo' });
 // petits sons d'interface sur les boutons et onglets
 document.addEventListener('click', ev => { if (state === 'play' && !paused && !gameOver) return; const b = ev.target.closest('button, .card, .pcol'); if (b) sfx(b.classList.contains('btn') && !b.classList.contains('alt') ? 'uiBig' : 'ui', 0.7); }, true);
-$('pseudo').addEventListener('keydown', e => { if (e.key === 'Enter' && !NET.role) startSolo(); });
+$('pseudo').addEventListener('keydown', e => { if (e.key === 'Enter' && !NET.role) startSolo({ duo: squad === 'duo' }); });
 
 // ---------- écran de fin animé : compteurs qui défilent, barre d'XP qui se remplit, confettis en cas de victoire
 function countUp(el, to, dur = 900, fmt = v => Math.round(v).toLocaleString('fr-FR'), delay = 0) {
@@ -10734,9 +10893,16 @@ function updateDeathCam(dt) {
   if (gradePass) gradePass.uniforms.uSat.value = 1.1 - 0.75 * smoothstep(0, 0.8, D.t);
   return true;
 }
+let duoWait = false;
 function onPlayerDeath() {
   player.buildMode = false;
-  if (!core.used && !gameOver && !online()) { startCore(); return; }
+  if (!core.used && !gameOver && !online() && !MATCH.duo) { startCore(); return; }
+  if (MATCH.duo && !gameOver && mateAlive(player)) {          // ton coéquipier est encore en vie : on le regarde jouer
+    duoWait = true; spectating = true;
+    spectateTarget = entities.find(e => e.alive && sameTeam(e, player));
+    flashCenter(`Éliminé · ${spectateTarget.name} continue pour ton duo`);
+    return;
+  }
   showDeathScreen();
 }
 function showDeathScreen() {
@@ -10753,12 +10919,14 @@ function showDeathScreen() {
 function onGameEnd(winner) {
   gameOver = true;
   if (isHost()) netBroadcast({ t: 'end', w: winner ? winner.id : -1 });
-  const teamWin = online() && NET.team && winner && winner.human && player.human;
+  const teamWin = !!winner && sameTeam(winner, player);
+  duoWait = false;
   const won = winner === player || teamWin;
   finishMatch(won ? 1 : (player.placement || 2), won);
   if (won) {
     $('endTitle').textContent = '#1 · DERNIER DEBOUT !'; $('endTitle').className = 'win';
-    $('endSub').textContent = teamWin && winner !== player ? 'Ton équipe a survécu à tous les robots !' : 'Tu es le dernier robot en vie sur l\'île.';
+    $('endSub').textContent = MATCH.duo ? (player.alive ? 'Ton duo est le dernier debout sur l\'île !' : `${winner.name} a fini le travail pour ton duo !`) : teamWin && winner !== player ? 'Ton équipe a survécu à tous les robots !' : 'Tu es le dernier robot en vie sur l\'île.';
+    if (MATCH.duo) $('endTitle').textContent = '#1 · VICTOIRE EN DUO !';
     $('endPlace').textContent = '#1';
   } else {
     $('endTitle').textContent = 'PARTIE TERMINÉE'; $('endTitle').className = '';
@@ -10840,6 +11008,7 @@ function cycleMat() {
 }
 function doAction(a) {
   const p = player;
+  if (a === 'fullscreen') { toggleFullscreen(); return; }
   if (p && p.ko && !['map', 'help', 'inventory'].includes(a)) return;
   if (a === 'fire') { clickQueued = true; return; }
   if (a === 'aim') { if (p && p.buildMode) cycleMat(); else if (settings.aimToggle) aimToggled = !aimToggled; return; }
@@ -11000,7 +11169,7 @@ function generateWorld(s) {
   grassConfigure();
   $('seedInfo').textContent = `Graine de l'île : ${seed}`;
 }
-window.__game = { LODS, get paused() { return paused; }, tipState, TIPS, boards, makeTool, useTool, reveal, impulses, navFind, NAVG, navFloorAt, navCell, navLink, queryColliders, fastForward(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); } }, jump() { jumpFromShip(player); }, cam(y, p) { camYaw = y; camPitch = p; }, findInteractable, toggleInventory, doAction, openKeysModal, get keymap() { return keymap; }, get invOpen() { return invOpen; }, NET, ARENA, get loadout() { return loadout; }, endArena, openLoadout, netCreateRoom, netJoinRoom, startOnlineHost, interact, applyDamage, fireWeapon, placeStructure, buildSpec, netTick(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); if (isHost()) netHostTick(0.05); else if (isClient()) netClientTick(0.05); } }, pickupById, structures, get seed() { return seed; }, profile, mstats, finishMatch, showTab, addXP, syncPass, PASS_REWARDS, setTime(t) { gameTime = t; }, bores, LANDMARKS, POIS, train, zips, fans, canyonPoint, groundAt, terminals, repairs, power, build() { const out = []; for (const [t, y, pi] of [['wall', 0, 0], ['wall', Math.PI / 2, 0], ['wall', Math.PI, 0], ['ramp', -Math.PI / 2, 0], ['floor', 0, 0.8]]) out.push(t + ':' + placeStructure(buildSpec(player, t, y, pi), player)); return out.join(' ') + ' bois=' + player.bois; }, kill() { applyDamage(player, 999, entities.find(e => e.ai && e.alive), 'test', false); }, core, keys, place(t, y, pi) { return placeStructure(buildSpec(player, t, y, pi), player); }, toCore(e) { core.pos.copy(e.pos).y += 1; }, spawnPickup, makeWeapon, addContainer, entities, storm, ship, pickups, chests, get player() { return player; }, get time() { return gameTime; } };
+window.__game = { MATCH, sameTeam, teamsAlive, landingY, spawnDrop, get duoWait() { return duoWait; }, LODS, get paused() { return paused; }, tipState, TIPS, boards, makeTool, useTool, reveal, impulses, navFind, NAVG, navFloorAt, navCell, navLink, queryColliders, fastForward(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); } }, jump() { jumpFromShip(player); }, cam(y, p) { camYaw = y; camPitch = p; }, findInteractable, toggleInventory, doAction, openKeysModal, get keymap() { return keymap; }, get invOpen() { return invOpen; }, NET, ARENA, get loadout() { return loadout; }, endArena, openLoadout, netCreateRoom, netJoinRoom, startOnlineHost, interact, applyDamage, fireWeapon, placeStructure, buildSpec, netTick(sec) { for (let t = 0; t < sec; t += 0.05) { NAVG.budget = Math.min(3, NAVG.budget + 0.75); simulate(0.05); if (isHost()) netHostTick(0.05); else if (isClient()) netClientTick(0.05); } }, pickupById, structures, get seed() { return seed; }, profile, mstats, finishMatch, showTab, addXP, syncPass, PASS_REWARDS, setTime(t) { gameTime = t; }, bores, LANDMARKS, POIS, train, zips, fans, canyonPoint, groundAt, terminals, repairs, power, build() { const out = []; for (const [t, y, pi] of [['wall', 0, 0], ['wall', Math.PI / 2, 0], ['wall', Math.PI, 0], ['ramp', -Math.PI / 2, 0], ['floor', 0, 0.8]]) out.push(t + ':' + placeStructure(buildSpec(player, t, y, pi), player)); return out.join(' ') + ' bois=' + player.bois; }, kill() { applyDamage(player, 999, entities.find(e => e.ai && e.alive), 'test', false); }, core, keys, place(t, y, pi) { return placeStructure(buildSpec(player, t, y, pi), player); }, toCore(e) { core.pos.copy(e.pos).y += 1; }, spawnPickup, makeWeapon, addContainer, entities, storm, ship, pickups, chests, get player() { return player; }, get time() { return gameTime; } };
 loop();
 setTimeout(() => {
   const urlSeed = new URLSearchParams(location.search).get('seed');
